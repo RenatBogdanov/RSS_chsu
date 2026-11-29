@@ -123,7 +123,6 @@ internal object XmlFeedParser {
                             insideChannelOrFeed = true
                         }
                         "image" -> {
-                            // Внутри <image> бывает свой <title> логотипа — пропускаем, чтобы не затереть заголовок ленты
                             skip(parser)
                         }
                         "item", "entry" -> {
@@ -307,7 +306,6 @@ internal object XmlFeedParser {
         return sb.toString().trim()
     }
 
-    /** Парсер стоит на START_TAG автора; после возврата стоит на соответствующем END_TAG автора. */
     private fun readAuthor(parser: XmlPullParser): String {
         val direct = StringBuilder()
         var nested: String? = null
@@ -318,7 +316,6 @@ internal object XmlFeedParser {
                 XmlPullParser.START_TAG -> {
                     if (depth == 1 && nested == null && parser.name.equals("name", ignoreCase = true)) {
                         nested = readText(parser)
-                        // readText уже потребил END_TAG <name>
                     } else {
                         depth++
                     }

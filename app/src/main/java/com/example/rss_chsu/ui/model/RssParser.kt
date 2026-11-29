@@ -7,14 +7,6 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Превращает RSS / Atom в статьи приложения.
- *
- * 1. Основной разбор: настоящий XML-парсер ([XmlFeedParser]).
- * 2. Запасной разбор регулярными выражениями: только если лента не читается как XML.
- * 3. Из сырых данных ([RawItem]) собираются [Article]: чистый текст с абзацами,
- *    анонс, картинка, рубрика, дата, СТАБИЛЬНЫЙ id.
- */
 object RssParser {
 
     private val russianDays = mapOf(
@@ -33,19 +25,6 @@ object RssParser {
         "September" to "сентября", "October" to "октября", "November" to "ноября", "December" to "декабря"
     )
 
-    // ---------------------------------------------------------------------------------------------
-    // Стабилизация id
-    // ---------------------------------------------------------------------------------------------
-
-    /**
-     * Канонизирует URL-подобный id: убирает tracking-параметры, фрагмент,
-     * хвостовой слэш, приводит host к нижнему регистру. Гарантирует, что
-     * `https://site.ru/a?utm_source=rss` и `https://site.ru/a?utm_source=tg`
-     * дадут один и тот же id.
-     *
-     * Для не-URL значений (guid-хэши, fallback-строки) возвращает вход без
-     * изменений — там нечего стабилизировать на уровне строки.
-     */
     fun normalizeArticleId(rawId: String): String {
         if (!rawId.startsWith("http://") && !rawId.startsWith("https://")) return rawId
 
@@ -63,8 +42,6 @@ object RssParser {
                 ?.joinToString("&")
                 ?.takeIf { it.isNotEmpty() }
 
-            // Ручная сборка: URI(...)-конструктор percent-escapes `%` в query,
-            // что ломает уже-кодированные параметры. Здесь строка сохраняется как есть.
             buildString {
                 append(uri.scheme?.lowercase() ?: "https")
                 append("://")
@@ -89,10 +66,6 @@ object RssParser {
         "ref", "referrer", "source", "from", "share", "sh", "feature",
         "rnd", "rand", "random", "cachebust", "cache_bust", "v", "t", "ts", "_"
     )
-
-    // ---------------------------------------------------------------------------------------------
-    // Очистка текста
-    // ---------------------------------------------------------------------------------------------
 
     private const val NL = "\uE000"
 
@@ -203,10 +176,6 @@ object RssParser {
         return null
     }
 
-    // ---------------------------------------------------------------------------------------------
-    // Запасной разбор регулярными выражениями
-    // ---------------------------------------------------------------------------------------------
-
     private val tagRegexCache = ConcurrentHashMap<String, Regex>()
 
     private fun tag(block: String, vararg names: String): String? {
@@ -306,10 +275,6 @@ object RssParser {
         return RawFeed(feedTitle, feedDescription, items)
     }
 
-    // ---------------------------------------------------------------------------------------------
-    // Разбор ленты
-    // ---------------------------------------------------------------------------------------------
-
     fun parseRss(
         xmlContent: String,
         sourceNameDefault: String = "RSS Feed",
@@ -388,13 +353,11 @@ object RssParser {
 
         val imageUrl = item.imageUrl ?: firstImageIn(listOfNotNull(rawFull, item.summary))
 
-        // ── Стабилизация id ──────────────────────────────────────────
         val rawId = item.link?.takeIf { it.isNotBlank() }
             ?: item.guid?.takeIf { it.isNotBlank() }
             ?: "${feedTitle.hashCode()}_${cleanTitle.hashCode()}_${item.pubDate.orEmpty().hashCode()}"
 
         val id = normalizeArticleId(rawId)
-        // ─────────────────────────────────────────────────────────────
 
         return Article(
             id = id,
@@ -414,10 +377,6 @@ object RssParser {
             isRead = false
         )
     }
-
-    // ---------------------------------------------------------------------------------------------
-    // Даты
-    // ---------------------------------------------------------------------------------------------
 
     private val dateFormatters = ThreadLocal.withInitial {
         listOf(

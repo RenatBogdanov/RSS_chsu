@@ -22,7 +22,6 @@
             android:theme="@style/Theme.RSS_chsu"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Светлая иконка (активна по умолчанию) -->
         <activity-alias
             android:name=".MainActivityLight"
             android:enabled="true"
@@ -36,7 +35,6 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- Тёмная иконка (выключена по умолчанию) -->
         <activity-alias
             android:name=".MainActivityDark"
             android:enabled="false"

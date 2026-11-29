@@ -19,15 +19,6 @@ import androidx.compose.ui.unit.dp
 import com.example.rss_chsu.ui.theme.DarkPrimary
 import com.example.rss_chsu.ui.theme.OnDarkPrimary
 
-/**
- * Круглая кнопка «Наверх». Должна вызываться внутри Box — сама позиционируется
- * в правом нижнем углу с отступом 16 dp. Показывается только когда visible()
- * возвращает true.
- *
- * Параметр visible — лямбда, а не Boolean: чтение состояния (canScrollBackward /
- * scrollState.value) происходит внутри AnimatedVisibility, а не в родительском
- * композабле. Это избавляет от лишних рекомпозиций при скролле.
- */
 @Composable
 fun BoxScope.ScrollToTopFab(
     visible: () -> Boolean,

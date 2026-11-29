@@ -40,7 +40,6 @@ fun SettingsScreen() {
     var showDeleteAppDialog by remember { mutableStateOf(false) }
     val currentTheme by ThemeManager.appTheme.collectAsState()
     val isLargeCards by ThemeManager.isLargeCards.collectAsState()
-    val isPinterestMode by ThemeManager.isPinterestMode.collectAsState()
     val appFont by ThemeManager.appFont.collectAsState()
 
     LaunchedEffect(context) {
@@ -105,7 +104,7 @@ fun SettingsScreen() {
                             onClick = { ThemeManager.setAppTheme(context, AppTheme.DARK) }
                         )
                         ThemeOptionItem(
-                            title = "GTA VI",
+                            title = "Флорида",
                             primarySwatch = Color(0xFF1D1238),
                             secondarySwatch = Color(0xFFFF3E9D),
                             isSelected = currentTheme == AppTheme.GTA_VI,
@@ -114,7 +113,6 @@ fun SettingsScreen() {
                     }
                 }
 
-                // ── Шрифт ─────────────────────────────────────────────
                 Text(
                     text = "Шрифт",
                     fontSize = 16.sp,
@@ -155,7 +153,6 @@ fun SettingsScreen() {
                     color = TextSecondary,
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
-                // ──────────────────────────────────────────────────────
 
                 Text(
                     text = "Вид карточек в ленте",
@@ -206,58 +203,6 @@ fun SettingsScreen() {
                     }
                 }
 
-                // ── Экспериментальные функции ──────────────────────────
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Text(
-                    text = "Экспериментальные функции",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = ChipUnselected.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, LightCardBorder.copy(alpha = 0.5f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Pinterest-лента",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Каскадная сетка и удержание карточки для действий",
-                                fontSize = 12.sp,
-                                color = TextSecondary,
-                                lineHeight = 16.sp
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Switch(
-                            checked = isPinterestMode,
-                            onCheckedChange = { ThemeManager.setPinterestMode(context, it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = OnDarkPrimary,
-                                checkedTrackColor = DarkPrimary,
-                                uncheckedThumbColor = TextSecondary,
-                                uncheckedTrackColor = ChipUnselected
-                            )
-                        )
-                    }
-                }
-                // ──────────────────────────────────────────────────────
-
                 Spacer(modifier = Modifier.height(4.dp))
 
                 Row(
@@ -307,10 +252,6 @@ fun SettingsScreen() {
                     Text("Удалить приложение", color = Color.Red, fontWeight = FontWeight.Medium)
                 }
 
-                // ── Обучение ──────────────────────────────────────────
-                // OnboardingManager.reset обновляет StateFlow, MainActivity
-                // реактивно переключается на OnboardingScreen — без Toast
-                // и перезапуска.
                 OutlinedButton(
                     onClick = { OnboardingManager.reset(context) },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -323,7 +264,6 @@ fun SettingsScreen() {
                         fontWeight = FontWeight.Medium
                     )
                 }
-                // ──────────────────────────────────────────────────────
             }
 
             ScrollToTopFab(

@@ -65,8 +65,7 @@ fun TodayFeedScreen(
     foldersList: List<Folder>,
     feedViewModel: FeedViewModel,
     onArticleClick: (Article) -> Unit,
-    onBookmarkClick: (Article) -> Unit,
-    @Suppress("UNUSED_PARAMETER") onFilterClick: () -> Unit = {}
+    onBookmarkClick: (Article) -> Unit
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
@@ -672,10 +671,6 @@ fun FilterChipPill(
         }
     }
 }
-
-@Suppress("unused")
-fun cleanSourceName(rawName: String, sourcesList: List<Source> = emptyList()): String =
-    SourceNameResolver.clean(rawName, SourceNameResolver.indexFor(sourcesList))
 
 @Composable
 fun FeaturedArticleCard(

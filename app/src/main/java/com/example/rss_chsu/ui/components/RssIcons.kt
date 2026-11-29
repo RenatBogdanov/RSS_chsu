@@ -223,7 +223,6 @@ object RssIcons {
             viewportWidth = 24f,
             viewportHeight = 24f
         ).apply {
-            // Center hole
             path(
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.8f,
@@ -237,7 +236,6 @@ object RssIcons {
                 curveTo(9f, 13.6569f, 10.3431f, 15f, 12f, 15f)
                 close()
             }
-            // Gear outline
             path(
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.8f,

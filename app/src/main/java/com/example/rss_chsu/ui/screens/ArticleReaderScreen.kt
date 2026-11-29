@@ -902,7 +902,6 @@ private val DownloadIcon: ImageVector by lazy {
 private suspend fun saveImageToGallery(context: Context, imageUrl: String): Boolean =
     withContext(Dispatchers.IO) {
         try {
-            // Используем общий синглтон Coil — не поднимаем новые кэши и пулы потоков
             val loader = Coil.imageLoader(context)
             val request = ImageRequest.Builder(context)
                 .data(imageUrl).allowHardware(false).build()

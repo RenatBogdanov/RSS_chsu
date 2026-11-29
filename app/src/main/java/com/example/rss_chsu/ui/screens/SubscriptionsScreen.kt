@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -16,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,12 +36,9 @@ import com.example.rss_chsu.ui.theme.*
 import kotlinx.coroutines.launch
 
 @Composable
-fun SubscriptionsScreen(
-    onAddSourceClick: () -> Unit = {}
-) {
+fun SubscriptionsScreen() {
     val realFolders by RssRepository.folders.collectAsState()
     val realSources by RssRepository.sources.collectAsState()
-    val realArticles by RssRepository.articles.collectAsState()
 
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var newFolderNameInput by remember { mutableStateOf("") }
@@ -62,11 +57,9 @@ fun SubscriptionsScreen(
 
     var rssUrlInput by remember { mutableStateOf("") }
 
-    // ── Кнопка «Наверх» ────────────────────────────────────────────────
     val showScrollToTop = remember {
         derivedStateOf { listState.canScrollBackward }
     }
-    // ───────────────────────────────────────────────────────────────────
 
     Column(
         modifier = Modifier
@@ -77,7 +70,6 @@ fun SubscriptionsScreen(
             title = "ПОДПИСКИ (${realSources.size})"
         )
 
-        // Pinned Top Compact Add RSS Bar
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -233,7 +225,6 @@ fun SubscriptionsScreen(
                             FolderItemRow(
                                 folder = folder,
                                 sourcesInFolder = sourcesInFolder,
-                                articlesList = realArticles,
                                 onToggleExpand = {
                                     RssRepository.toggleFolderExpanded(folder.id)
                                 },
@@ -327,7 +318,6 @@ fun SubscriptionsScreen(
                 }
             }
 
-            // Floating Bottom Pill Button: "+ Создать папку"
             Button(
                 onClick = { showCreateFolderDialog = true },
                 shape = RoundedCornerShape(20.dp),
@@ -353,9 +343,6 @@ fun SubscriptionsScreen(
                 )
             }
 
-            // ── Кнопка «Наверх» ────────────────────────────────────────
-            // Позиционируется справа снизу; «Создать папку» — по центру снизу,
-            // поэтому визуально кнопки не пересекаются.
             ScrollToTopFab(
                 visible = { showScrollToTop.value },
                 onClick = {
@@ -364,9 +351,7 @@ fun SubscriptionsScreen(
                     }
                 }
             )
-            // ───────────────────────────────────────────────────────────
 
-            // Create Folder Dialog
             if (showCreateFolderDialog) {
                 AlertDialog(
                     onDismissRequest = { showCreateFolderDialog = false },
@@ -408,7 +393,6 @@ fun SubscriptionsScreen(
                 )
             }
 
-            // Help Dialog Instructions
             if (showHelpDialog) {
                 AlertDialog(
                     onDismissRequest = { showHelpDialog = false },
@@ -498,7 +482,6 @@ fun SubscriptionsScreen(
                 )
             }
 
-            // Dialog for moving a source to a folder
             if (sourceToMove != null) {
                 AlertDialog(
                     onDismissRequest = { sourceToMove = null },
@@ -564,7 +547,6 @@ fun SubscriptionsScreen(
 fun FolderItemRow(
     folder: Folder,
     sourcesInFolder: List<Source>,
-    articlesList: List<com.example.rss_chsu.ui.model.Article> = emptyList(),
     onToggleExpand: () -> Unit,
     onDeleteSource: (String) -> Unit,
     onMoveSource: (Source) -> Unit

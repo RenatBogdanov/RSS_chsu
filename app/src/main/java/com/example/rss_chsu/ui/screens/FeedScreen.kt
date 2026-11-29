@@ -11,7 +11,6 @@ import com.example.rss_chsu.ui.model.RssRepository
 @Composable
 fun FeedScreen(
     onNavClick: (Article) -> Unit = {},
-    onMenuClick: () -> Unit = {},
     feedViewModel: FeedViewModel = viewModel()
 ) {
     val personalizedArticles by feedViewModel.personalizedArticles.collectAsState()
@@ -27,7 +26,6 @@ fun FeedScreen(
         foldersList = foldersList,
         feedViewModel = feedViewModel,
         onArticleClick = { article -> onNavClick(article) },
-        onBookmarkClick = { article -> feedViewModel.onBookmarkClick(article.id) },
-        onFilterClick = onMenuClick
+        onBookmarkClick = { article -> feedViewModel.onBookmarkClick(article.id) }
     )
 }

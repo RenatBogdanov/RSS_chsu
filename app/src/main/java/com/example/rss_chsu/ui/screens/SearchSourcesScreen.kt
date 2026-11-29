@@ -50,7 +50,6 @@ import com.example.rss_chsu.ui.theme.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Сколько источников показывать в каждой категории, пока она не раскрыта целиком. */
 private const val SECTION_PREVIEW_COUNT = 5
 
 @Composable
@@ -64,11 +63,9 @@ fun SearchSourcesScreen(
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
 
-    // ── Кнопка «Наверх» ────────────────────────────────────────────────
     val showScrollToTop = remember {
         derivedStateOf { listState.canScrollBackward }
     }
-    // ───────────────────────────────────────────────────────────────────
 
     val realFolders by RssRepository.folders.collectAsState()
     val realSources by RssRepository.sources.collectAsState()
@@ -81,7 +78,6 @@ fun SearchSourcesScreen(
 
     LaunchedEffect(Unit) { sourcesViewModel.loadPreviews() }
 
-    // Отслеживаем завершение подписки: если источник не добавился — показываем плашку
     LaunchedEffect(subscribing, realSources) {
         val finishedDomains = previousSubscribing - subscribing
         finishedDomains.forEach { domain ->
@@ -98,7 +94,6 @@ fun SearchSourcesScreen(
         previousSubscribing = subscribing
     }
 
-    // Автоматически скрываем плашку через 3 секунды
     LaunchedEffect(bannerTrigger) {
         if (bannerTrigger > 0 && bannerError != null) {
             delay(3000L)
@@ -410,14 +405,12 @@ fun SearchSourcesScreen(
                 }
             }
 
-            // Плашка ошибки поверх ленты (BoxScope-расширение, поэтому align работает корректно)
             SubscriptionErrorBanner(
                 message = bannerError,
                 modifier = Modifier.align(Alignment.TopCenter),
                 onDismiss = { bannerError = null }
             )
 
-            // ── Кнопка «Наверх» ────────────────────────────────────────
             ScrollToTopFab(
                 visible = { showScrollToTop.value },
                 onClick = {
@@ -426,17 +419,10 @@ fun SearchSourcesScreen(
                     }
                 }
             )
-            // ───────────────────────────────────────────────────────────
         }
     }
 }
 
-/**
- * Плашка ошибки подписки.
- * Объявлена как расширение на BoxScope — это гарантирует, что AnimatedVisibility
- * и Modifier.align относятся к BoxScope, а не к ColumnScope.
- * Поддерживает смахивание в сторону для досрочного закрытия.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BoxScope.SubscriptionErrorBanner(

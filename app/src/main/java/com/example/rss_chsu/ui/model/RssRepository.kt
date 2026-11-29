@@ -46,7 +46,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
-/** Лимиты кэша. Закладки в лимиты не входят и никогда не удаляются автоматически. */
 data class CachePolicy(
     val maxArticlesPerSource: Int = 100,
     val maxArticles: Int = 5000,
@@ -68,21 +67,16 @@ object RssRepository {
     private const val REFRESH_MIN_INTERVAL_MILLIS = 5L * 60 * 1000
     private const val REFRESH_START_DELAY_MILLIS = 1_500L
 
-    /** Сколько источников обрабатываем одновременно. */
     private const val FETCH_CONCURRENCY = 6
 
-    /** Как часто сбрасываем накопленные статьи в БД. */
     private const val BATCH_FLUSH_INTERVAL_MILLIS = 800L
 
-    /** Сколько источников накапливаем между сбросами в БД. */
     private const val BATCH_FLUSH_EVERY_N_SOURCES = 10
 
-    /** Общий таймаут на один цикл refreshAllSources (не forceFull). */
     private const val REFRESH_TIMEOUT_MILLIS = 15_000L
 
     private val fetchSemaphore = Semaphore(FETCH_CONCURRENCY)
 
-    /** single-flight: не даём наложиться фоновому syncWithBackend и ручным нажатиям. */
     private val isRefreshing = AtomicBoolean(false)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -117,10 +111,6 @@ object RssRepository {
 
     val sourceProfiles: StateFlow<Map<String, List<String>>> =
         _sourceProfiles.asStateFlow()
-
-    // ---------------------------------------------------------
-    // Инициализация
-    // ---------------------------------------------------------
 
     @Synchronized
     fun init(context: Context) {
@@ -244,16 +234,8 @@ object RssRepository {
         }
     }
 
-    // ---------------------------------------------------------
-    // Нормализация id
-    // ---------------------------------------------------------
-
     private fun normalizeArticleId(rawId: String): String =
         RssParser.normalizeArticleId(rawId)
-
-    // ---------------------------------------------------------
-    // Одноразовая чистка дублей
-    // ---------------------------------------------------------
 
     private suspend fun cleanupDuplicateArticleIds() = withContext(Dispatchers.IO) {
         val rows = dao.getAllForDedup()
@@ -307,14 +289,9 @@ object RssRepository {
         }
     }
 
-    // ---------------------------------------------------------
-    // Обновление RSS
-    // ---------------------------------------------------------
-
     suspend fun refreshAllSources(forceFull: Boolean = false): Boolean =
         withContext(Dispatchers.IO) {
 
-            // single-flight: если фоновый sync или другое нажатие уже идёт — выходим.
             if (!isRefreshing.compareAndSet(false, true)) {
                 return@withContext false
             }
@@ -328,7 +305,6 @@ object RssRepository {
                 val flushMutex = Mutex()
                 val sourcesSinceFlush = java.util.concurrent.atomic.AtomicInteger(0)
 
-                // Копим статьи в buffer и сбрасываем в БД одной транзакцией.
                 suspend fun flushBuffer() {
                     flushMutex.withLock {
                         val batch = mutableListOf<Article>()
@@ -349,8 +325,6 @@ object RssRepository {
                 }
 
                 coroutineScope {
-                    // Периодический флашер: раз в 800 мс сбрасывает всё, что накопилось,
-                    // даже если источники ещё качаются.
                     val flusherJob = launch {
                         try {
                             while (isActive) {
@@ -369,7 +343,6 @@ object RssRepository {
                             currentSources.map { source ->
                                 async(Dispatchers.IO) {
                                     try {
-                                        // Один семафор на сеть + парсинг источника.
                                         fetchSemaphore.withPermit {
                                             val cleanUrl = normalizeUrl(source.domain)
                                             val response = KtorClient.httpClient.get(cleanUrl)
@@ -389,8 +362,6 @@ object RssRepository {
                                                 }
                                                 hasNewData.set(true)
 
-                                                // Каждые N источников — сброс в БД,
-                                                // не дожидаясь тика флашера.
                                                 if (sourcesSinceFlush.incrementAndGet() >=
                                                     BATCH_FLUSH_EVERY_N_SOURCES
                                                 ) {
@@ -416,7 +387,6 @@ object RssRepository {
                         }
                     } finally {
                         flusherJob.cancelAndJoin()
-                        // Финальный сброс: всё, что ещё осталось в buffer.
                         try {
                             flushBuffer()
                         } catch (e: CancellationException) {
@@ -448,10 +418,6 @@ object RssRepository {
         }
     }
 
-    // ---------------------------------------------------------
-    // URL
-    // ---------------------------------------------------------
-
     private fun normalizeUrl(raw: String): String {
         val trimmed = raw.trim()
         return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
@@ -461,15 +427,6 @@ object RssRepository {
         }
     }
 
-    // ---------------------------------------------------------
-    // Сохранение статей
-    // ---------------------------------------------------------
-
-    /**
-     * Сохраняет пачку статей в одной транзакции Room.
-     * Транзакция гарантирует, что PagingSource и Flow инвалидируются один раз
-     * на всю пачку, а не на каждую строку.
-     */
     private suspend fun saveArticles(list: List<Article>) {
         if (list.isEmpty()) return
 
@@ -510,10 +467,6 @@ object RssRepository {
         }
     }
 
-    // ---------------------------------------------------------
-    // Ограничения кэша
-    // ---------------------------------------------------------
-
     suspend fun enforceCacheLimit() = withContext(Dispatchers.IO) {
         val policy = cachePolicy
         dao.deleteOlderThan(System.currentTimeMillis() - policy.maxAgeMillis)
@@ -521,18 +474,10 @@ object RssRepository {
         refreshCacheSize()
     }
 
-    // ---------------------------------------------------------
-    // Полная статья
-    // ---------------------------------------------------------
-
     fun observeArticle(id: String): Flow<Article?> =
         dao.observeById(id)
             .map { entity -> entity?.toArticle() }
             .flowOn(Dispatchers.Default)
-
-    // ---------------------------------------------------------
-    // Папки
-    // ---------------------------------------------------------
 
     fun createFolder(name: String) {
         val trimmed = name.trim()
@@ -563,10 +508,6 @@ object RssRepository {
             sourceDao.deleteFolder(folderId)
         }
     }
-
-    // ---------------------------------------------------------
-    // Добавление RSS
-    // ---------------------------------------------------------
 
     suspend fun addFeed(
         inputUrl: String,
@@ -708,10 +649,6 @@ object RssRepository {
         }
     }
 
-    // ---------------------------------------------------------
-    // Предварительная загрузка профилей источников
-    // ---------------------------------------------------------
-
     suspend fun loadSourcePreviews(
         candidates: List<Source>,
         maxFetch: Int = 12
@@ -780,10 +717,6 @@ object RssRepository {
             .map { it.key }
     }
 
-    // ---------------------------------------------------------
-    // Декодирование XML
-    // ---------------------------------------------------------
-
     private fun decodeXmlBytes(bytes: ByteArray): String {
         val asciiHeader = String(bytes, 0, minOf(bytes.size, 500), Charsets.ISO_8859_1)
 
@@ -803,10 +736,6 @@ object RssRepository {
         }
     }
 
-    // ---------------------------------------------------------
-    // Закладки и статусы прочтения
-    // ---------------------------------------------------------
-
     fun toggleBookmark(articleId: String) {
         scope.launch {
             dao.toggleBookmark(articleId)
@@ -822,10 +751,6 @@ object RssRepository {
         scope.launch { dao.toggleRead(articleId) }
     }
 
-    // ---------------------------------------------------------
-    // Удаление источников
-    // ---------------------------------------------------------
-
     fun deleteSource(sourceDomain: String) {
         scope.launch {
             dao.deleteNonBookmarkedBySource(sourceDomain)
@@ -838,10 +763,6 @@ object RssRepository {
     fun updateSourceFolder(sourceDomain: String, newFolderName: String?) {
         scope.launch { sourceDao.updateSourceFolder(sourceDomain, newFolderName) }
     }
-
-    // ---------------------------------------------------------
-    // Полная очистка
-    // ---------------------------------------------------------
 
     fun clearAllData() {
         scope.launch {
@@ -872,18 +793,6 @@ object RssRepository {
         }
     }
 
-    // ---------------------------------------------------------
-    // Онбординг: подписка на источники из каталога
-    // ---------------------------------------------------------
-
-    /**
-     * Подписка на список источников из каталога одним махом.
-     * Используется онбордингом: пользователь выбрал категории — подписываем его
-     * на N источников из каждой и запускаем первичную загрузку.
-     *
-     * Не бросает исключения: если сеть подведёт, подписки сохранятся в БД,
-     * а статьи догрузятся при следующем syncWithBackend / ручном обновлении.
-     */
     suspend fun subscribeToCatalogSources(sources: List<Source>) = withContext(Dispatchers.IO) {
         if (sources.isEmpty()) return@withContext
         val now = System.currentTimeMillis()

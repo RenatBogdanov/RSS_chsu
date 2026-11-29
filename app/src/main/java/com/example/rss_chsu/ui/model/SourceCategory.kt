@@ -1,8 +1,5 @@
-@file:Suppress("SpellCheckingInspection")
-
 package com.example.rss_chsu.ui.model
 
-/** Тематика источника. Порядок элементов задаёт порядок разделов на экране поиска. */
 enum class SourceCategory(val title: String) {
     NEWS("Новости"),
     BUSINESS("Бизнес и экономика"),
@@ -18,17 +15,11 @@ enum class SourceCategory(val title: String) {
     REGIONAL("Города и регионы")
 }
 
-/**
- * Категории источников каталога [PopularSources].
- * Хранятся отдельно от каталога: у каждой ленты своя запись по её id, правится в одном месте.
- * Источники, которых нет в каталоге (добавлены по ссылке), остаются без категории.
- */
 object SourceCategories {
 
     private fun ids(category: SourceCategory, vararg ids: String): Map<String, SourceCategory> =
         ids.associateWith { category }
 
-    /** id ленты в каталоге -> категория */
     private val byCatalogId: Map<String, SourceCategory> =
         ids(
             SourceCategory.NEWS,
@@ -100,10 +91,6 @@ object SourceCategories {
                     "dp", "fontanka", "paper", "thevillage", "cherinfo", "vologdanews", "vologdazso"
                 )
 
-    /**
-     * Приводит адрес ленты к виду для сравнения: без схемы, без «www.» и без хвостового «/».
-     * Так «http://www.lenta.ru/rss/news/» и «https://lenta.ru/rss/news» считаются одним адресом.
-     */
     private fun normalize(domain: String): String =
         domain.trim().lowercase()
             .removePrefix("https://")
@@ -111,7 +98,6 @@ object SourceCategories {
             .removePrefix("www.")
             .trimEnd('/')
 
-    /** Нормализованный адрес ленты -> категория. */
     private val byDomain: Map<String, SourceCategory> by lazy<Map<String, SourceCategory>> {
         val result = HashMap<String, SourceCategory>()
         for (source in PopularSources.topFeeds) {
@@ -121,7 +107,6 @@ object SourceCategories {
         result
     }
 
-    /** Категория по адресу ленты. Для источников, добавленных по своей ссылке, возвращает null. */
     fun ofDomain(domain: String): SourceCategory? {
         if (domain.isBlank()) return null
         return byDomain[normalize(domain)]
@@ -129,6 +114,5 @@ object SourceCategories {
 
     fun of(source: Source): SourceCategory? = ofDomain(source.domain)
 
-    /** Категории в порядке показа. */
     val inOrder: List<SourceCategory> = SourceCategory.entries
 }

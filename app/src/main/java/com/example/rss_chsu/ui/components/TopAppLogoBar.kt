@@ -23,13 +23,12 @@ fun TopAppLogoBar(
         color = MaterialTheme.colorScheme.background
     ) {
         Column {
-            // Тонкая линия сверху (газетный стиль)
             HorizontalDivider(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 thickness = 1.dp,
                 color = DarkPrimary
             )
-            
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -53,8 +52,7 @@ fun TopAppLogoBar(
                     rightAction?.invoke()
                 }
             }
-            
-            // Двойная линия снизу (классический газетный стиль)
+
             HorizontalDivider(
                 modifier = Modifier.fillMaxWidth(),
                 thickness = 2.dp,

@@ -333,8 +333,6 @@ private fun FeatureRow(title: String, description: String) {
     }
 }
 
-// ── Исправлено: страница навигации берёт всё из NavTab и красит иконки однотонно ──
-
 @Composable
 private fun NavigationPage() {
     Column(
@@ -368,8 +366,8 @@ private fun NavigationPage() {
 
         NavTab.entries.forEachIndexed { index, tab ->
             NavigationItem(
-                icon = tab.icon,                 // иконка как в нижней панели
-                title = tab.title,               // название как в нижней панели
+                icon = tab.icon,
+                title = tab.title,
                 description = navDescriptionFor(tab)
             )
             if (index < NavTab.entries.lastIndex) {
@@ -406,7 +404,7 @@ private fun NavigationItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = DarkPrimary,              // ч/б, один цвет на всех
+                tint = DarkPrimary,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -441,8 +439,6 @@ private fun navDescriptionFor(tab: NavTab): String = when (tab) {
     NavTab.SETTINGS ->
         "Темы, шрифты, размер карточек, экспериментальные функции и кэш."
 }
-
-// ──────────────────────────────────────────────────────────────────────
 
 @Composable
 private fun InterestsPage(

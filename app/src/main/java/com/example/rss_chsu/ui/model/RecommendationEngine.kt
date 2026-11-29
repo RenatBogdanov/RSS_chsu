@@ -3,10 +3,6 @@ package com.example.rss_chsu.ui.model
 import kotlin.math.ln
 import kotlin.math.sqrt
 
-/**
- * Индекс рекомендаций. IDF, векторы и их нормы вычисляются один раз при построении индекса.
- * Статусы прочтения/закладки передаются отдельно, поэтому их изменение не перестраивает индекс.
- */
 class RecommendationEngine(private val corpus: List<Article>) {
     private data class Vector(val values: Map<String, Double>, val norm: Double)
 
@@ -45,7 +41,6 @@ class RecommendationEngine(private val corpus: List<Article>) {
         return if (dot == 0.0) 0.0 else dot / (a.norm * b.norm)
     }
 
-    /** Похожие статьи. Кандидаты могут содержать актуальные статусы, но векторы берутся из кэша. */
     fun getRecommendations(targetArticle: Article, limit: Int = 5): List<Article> =
         getRecommendations(targetArticle, corpus, limit)
 
@@ -66,10 +61,6 @@ class RecommendationEngine(private val corpus: List<Article>) {
             .toList()
     }
 
-    /**
-     * Персональные рекомендации по актуальному списку статусов.
-     * Профиль: закладки с весом 3, прочитанное с весом 1.
-     */
     fun getPersonalized(currentArticles: List<Article>, limit: Int = 20): List<Article> {
         val candidates = currentArticles.filter { !it.isRead && !it.isBookmarked }
         if (candidates.isEmpty()) return emptyList()
@@ -98,7 +89,6 @@ class RecommendationEngine(private val corpus: List<Article>) {
             .ifEmpty { candidates.take(limit) }
     }
 
-    /** Совместимость со старым вызовом. */
     fun getPersonalized(limit: Int = 20): List<Article> = getPersonalized(corpus, limit)
 
     private companion object {

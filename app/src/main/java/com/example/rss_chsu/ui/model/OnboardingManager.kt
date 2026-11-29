@@ -5,11 +5,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * Флаг «первичная настройка пройдена». Хранится в отдельном SharedPreferences,
- * чтобы не мешать ThemeManager. MainActivity читает isCompleted и решает, что
- * показывать: OnboardingScreen или MainScreen.
- */
 object OnboardingManager {
     private const val PREFS_NAME = "app_onboarding_prefs"
     private const val KEY_COMPLETED = "is_completed"
