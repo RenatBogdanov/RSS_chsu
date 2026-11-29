@@ -22,8 +22,6 @@ class MainApplication : Application(), ImageLoaderFactory {
         RssRepository.init(this)
         ThemeManager.init(this)
 
-        // Прогрев Coil в фоне: DiskLruCache.initialize() и построение пулов
-        // отработают при старте приложения, а не при первом скролле/переходе.
         applicationScope.launch {
             Coil.imageLoader(this@MainApplication)
         }

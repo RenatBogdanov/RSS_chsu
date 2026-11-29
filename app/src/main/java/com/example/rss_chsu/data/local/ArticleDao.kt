@@ -7,7 +7,6 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
-/** Лёгкая проекция для one-time чистки дублей по нормализованному id. */
 data class ArticleRowForDedup(
     val id: String,
     val isBookmarked: Boolean
@@ -206,7 +205,6 @@ interface ArticleDao {
     @Query("DELETE FROM articles")
     suspend fun deleteAll(): Int
 
-    // ── Чистка дублей по нестабильному id ──────────────────────────────
     @Query("SELECT id, isBookmarked FROM articles")
     suspend fun getAllForDedup(): List<ArticleRowForDedup>
 

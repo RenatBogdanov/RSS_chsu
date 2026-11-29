@@ -16,7 +16,6 @@ enum class AppTheme {
     GTA_VI
 }
 
-// Константы по умолчанию
 private val BaseLightBackground = Color(0xFFF7F7F5)
 private val BaseLightSurface = Color(0xFFFFFFFF)
 private val BaseLightSurfaceContainer = Color(0xFFF0F0EE)
@@ -28,7 +27,6 @@ private val BaseTextSecondary = Color(0xFF76767A)
 private val BaseChipUnselected = Color(0xFFEBEBE8)
 private val BaseBadgeContainer = Color(0xFFEEEEEC)
 
-// Палитра GTA VI (Vice City sunset & neon night)
 private val Gta6Background = Color(0xFF120B24)
 private val Gta6Surface = Color(0xFF1D1238)
 private val Gta6SurfaceContainer = Color(0xFF2A194E)
@@ -39,7 +37,6 @@ private val Gta6TextPrimary = Color(0xFFFFF5FA)
 private val Gta6TextSecondary = Color(0xFFD4A5C7)
 private val Gta6ChipUnselected = Color(0xFF28174A)
 
-// Динамические провайдеры цветов
 val LightBackground: Color
     @Composable get() = MaterialTheme.colorScheme.background
 

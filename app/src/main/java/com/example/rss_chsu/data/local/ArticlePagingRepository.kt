@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-/** Постраничные выборки Room. Преобразование карточек выполняется вне UI-потока. */
 object ArticlePagingRepository {
     private const val PAGE_SIZE = 30
 
@@ -48,10 +47,6 @@ object ArticlePagingRepository {
         )
     }
 
-    /**
-     * Маппинг всей страницы целиком на Dispatchers.Default.
-     * Один контекст-свитч на страницу вместо N переключений на каждый элемент.
-     */
     private fun Flow<PagingData<ArticleListItem>>.mapToArticlesOnDefault(): Flow<PagingData<Article>> =
         map { page ->
             withContext(Dispatchers.Default) {
@@ -68,15 +63,14 @@ object ArticlePagingRepository {
         val hasSourceFilter = sourceDomains.isNotEmpty()
         val hasFolderFilter = folderNames.isNotEmpty()
         val noFilters = !hasSourceFilter && !hasFolderFilter
-        // Room/SQLite должен получить непустые IN-списки даже при выключенном фильтре.
         val safeDomains = sourceDomains.ifEmpty { listOf("__no_source_filter__") }
         val safeFolders = folderNames.ifEmpty { listOf("__no_folder_filter__") }
 
         val source = Pager(
             config = PagingConfig(
                 pageSize = PAGE_SIZE,
-                initialLoadSize = PAGE_SIZE * 2,   // 60 элементов сразу
-                prefetchDistance = PAGE_SIZE,      // 30 — грузим заранее
+                initialLoadSize = PAGE_SIZE * 2,
+                prefetchDistance = PAGE_SIZE,
                 maxSize = PAGE_SIZE * 5,
                 enablePlaceholders = false
             ),

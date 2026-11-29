@@ -94,13 +94,6 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        /**
-         * Пересобираем индексы articles под реальные запросы ленты:
-         *  — isRead-индекс бесполезен (WHERE (:onlyUnread = 0 OR isRead = 0) — параметр);
-         *  — одиночный sourceId-индекс заменяем на (sourceId, publishedAt, fetchedAt),
-         *    который покрывает pagingFeedNewest/Oldest с фильтром по источнику
-         *    и deleteOverLimitForSource.
-         */
         private val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("DROP INDEX IF EXISTS index_articles_isRead")
