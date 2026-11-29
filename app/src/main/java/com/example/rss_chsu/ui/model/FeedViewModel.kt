@@ -8,12 +8,14 @@ import com.example.rss_chsu.data.local.ArticleCounts
 import com.example.rss_chsu.data.local.ArticlePagingRepository
 import com.example.rss_chsu.data.local.ArticleStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -31,6 +33,10 @@ private fun <T, K> Flow<T>.distinctUntilChangedBy(
     keySelector(old) == keySelector(new)
 }
 
+/** Дебаунс «тихой» пересборки TF-IDF после массовых изменений корпуса. */
+private const val RECOMMENDATION_DEBOUNCE_MILLIS = 600L
+
+@OptIn(FlowPreview::class)
 class FeedViewModel : ViewModel() {
 
     /** Лёгкий индекс статей без полного текста и без статусов; для рекомендаций. */
@@ -50,7 +56,13 @@ class FeedViewModel : ViewModel() {
     private val recommendationCorpus = articles
         .distinctUntilChangedBy { list -> list.map { it.id to it.keywords } }
 
+    /**
+     * debounce(600L) перед пересборкой RecommendationEngine — при массовой вставке
+     * статей (например, refresh 50 источников) корпус эмитит десятки раз подряд,
+     * и без дебаунса TF-IDF пересобирался бы на каждое изменение.
+     */
     private val recommendationEngine: StateFlow<RecommendationEngine> = recommendationCorpus
+        .debounce(RECOMMENDATION_DEBOUNCE_MILLIS)
         .map(::RecommendationEngine)
         .flowOn(Dispatchers.Default)
         .stateIn(
@@ -72,10 +84,14 @@ class FeedViewModel : ViewModel() {
      * top-100 пересчитывается только при изменении recommendationEngine (корпуса),
      * а не при каждом обновлении статусов. `getPersonalized` получает corpus,
      * не полный articles — это ключевое отличие от прежней реализации.
+     *
+     * `recommendationCorpus.debounce(600L)` гасит десятки эмиссий корпуса,
+     * возникающих во время массового refreshAllSources, и `getPersonalized`
+     * запускается 1 раз после «тихого» периода.
      */
     val personalizedArticles: StateFlow<List<Article>> = combine(
         recommendationEngine,
-        recommendationCorpus
+        recommendationCorpus.debounce(RECOMMENDATION_DEBOUNCE_MILLIS)
     ) { engine, corpus ->
         engine.getPersonalized(corpus.dedupForDisplay(), limit = 100)
     }

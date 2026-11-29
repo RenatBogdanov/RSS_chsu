@@ -2,6 +2,7 @@ package com.example.rss_chsu.ui.model
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
 import com.example.rss_chsu.data.local.AppDatabase
 import com.example.rss_chsu.data.local.ArticleDao
 import com.example.rss_chsu.data.local.ArticlePagingRepository
@@ -15,11 +16,13 @@ import com.example.rss_chsu.data.local.toArticle
 import com.example.rss_chsu.data.local.toEntity
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -29,13 +32,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
 import java.nio.charset.Charset
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -61,7 +68,22 @@ object RssRepository {
     private const val REFRESH_MIN_INTERVAL_MILLIS = 5L * 60 * 1000
     private const val REFRESH_START_DELAY_MILLIS = 1_500L
 
-    private val fetchSemaphore = Semaphore(15)
+    /** Сколько источников обрабатываем одновременно. */
+    private const val FETCH_CONCURRENCY = 6
+
+    /** Как часто сбрасываем накопленные статьи в БД. */
+    private const val BATCH_FLUSH_INTERVAL_MILLIS = 800L
+
+    /** Сколько источников накапливаем между сбросами в БД. */
+    private const val BATCH_FLUSH_EVERY_N_SOURCES = 10
+
+    /** Общий таймаут на один цикл refreshAllSources (не forceFull). */
+    private const val REFRESH_TIMEOUT_MILLIS = 15_000L
+
+    private val fetchSemaphore = Semaphore(FETCH_CONCURRENCY)
+
+    /** single-flight: не даём наложиться фоновому syncWithBackend и ручным нажатиям. */
+    private val isRefreshing = AtomicBoolean(false)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -292,54 +314,127 @@ object RssRepository {
     suspend fun refreshAllSources(forceFull: Boolean = false): Boolean =
         withContext(Dispatchers.IO) {
 
-            val currentSources = sourceDao.getSources()
-            if (currentSources.isEmpty()) return@withContext false
+            // single-flight: если фоновый sync или другое нажатие уже идёт — выходим.
+            if (!isRefreshing.compareAndSet(false, true)) {
+                return@withContext false
+            }
 
-            val hasNewData = AtomicBoolean(false)
+            try {
+                val currentSources = sourceDao.getSources()
+                if (currentSources.isEmpty()) return@withContext false
 
-            val fetchBlock: suspend CoroutineScope.() -> Unit = {
-                currentSources.map { source ->
-                    async(Dispatchers.IO) {
-                        try {
-                            val cleanUrl = normalizeUrl(source.domain)
-                            val response = KtorClient.httpClient.get(cleanUrl)
-                            val bytes = response.readBytes()
-                            val xmlText = decodeXmlBytes(bytes)
+                val hasNewData = AtomicBoolean(false)
+                val buffer = ConcurrentLinkedQueue<Article>()
+                val flushMutex = Mutex()
+                val sourcesSinceFlush = java.util.concurrent.atomic.AtomicInteger(0)
 
-                            val (_, fetchedArticles) =
-                                RssParser.parseRss(
-                                    xmlText,
-                                    source.name,
-                                    maxItemsToParse = REFRESH_MAX_ITEMS
-                                )
-
-                            if (fetchedArticles.isNotEmpty()) {
-                                saveArticles(
-                                    fetchedArticles.map { article ->
-                                        article.copy(sourceId = source.domain)
-                                    }
-                                )
-                                hasNewData.set(true)
+                // Копим статьи в buffer и сбрасываем в БД одной транзакцией.
+                suspend fun flushBuffer() {
+                    flushMutex.withLock {
+                        val batch = mutableListOf<Article>()
+                        while (true) {
+                            val item = buffer.poll() ?: break
+                            batch.add(item)
+                        }
+                        if (batch.isNotEmpty()) {
+                            try {
+                                saveArticles(batch)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                Log.e(TAG, "Batch save failed (${batch.size} articles)", e)
                             }
-                        } catch (_: Throwable) {
                         }
                     }
-                }.awaitAll()
-            }
-
-            if (forceFull) {
-                coroutineScope { fetchBlock() }
-            } else {
-                withTimeoutOrNull(3000L) {
-                    coroutineScope { fetchBlock() }
                 }
-            }
 
-            if (hasNewData.get()) {
-                scope.launch { enforceCacheLimit() }
-            }
+                coroutineScope {
+                    // Периодический флашер: раз в 800 мс сбрасывает всё, что накопилось,
+                    // даже если источники ещё качаются.
+                    val flusherJob = launch {
+                        try {
+                            while (isActive) {
+                                delay(BATCH_FLUSH_INTERVAL_MILLIS)
+                                flushBuffer()
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            Log.e(TAG, "Periodic flush failed", e)
+                        }
+                    }
 
-            hasNewData.get()
+                    try {
+                        val fetchBlock: suspend CoroutineScope.() -> Unit = {
+                            currentSources.map { source ->
+                                async(Dispatchers.IO) {
+                                    try {
+                                        // Один семафор на сеть + парсинг источника.
+                                        fetchSemaphore.withPermit {
+                                            val cleanUrl = normalizeUrl(source.domain)
+                                            val response = KtorClient.httpClient.get(cleanUrl)
+                                            val bytes = response.readBytes()
+                                            val xmlText = decodeXmlBytes(bytes)
+
+                                            val (_, fetchedArticles) =
+                                                RssParser.parseRss(
+                                                    xmlText,
+                                                    source.name,
+                                                    maxItemsToParse = REFRESH_MAX_ITEMS
+                                                )
+
+                                            if (fetchedArticles.isNotEmpty()) {
+                                                fetchedArticles.forEach { article ->
+                                                    buffer.add(article.copy(sourceId = source.domain))
+                                                }
+                                                hasNewData.set(true)
+
+                                                // Каждые N источников — сброс в БД,
+                                                // не дожидаясь тика флашера.
+                                                if (sourcesSinceFlush.incrementAndGet() >=
+                                                    BATCH_FLUSH_EVERY_N_SOURCES
+                                                ) {
+                                                    sourcesSinceFlush.set(0)
+                                                    flushBuffer()
+                                                }
+                                            }
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Throwable) {
+                                    }
+                                }
+                            }.awaitAll()
+                        }
+
+                        if (forceFull) {
+                            coroutineScope { fetchBlock() }
+                        } else {
+                            withTimeoutOrNull(REFRESH_TIMEOUT_MILLIS) {
+                                coroutineScope { fetchBlock() }
+                            }
+                        }
+                    } finally {
+                        flusherJob.cancelAndJoin()
+                        // Финальный сброс: всё, что ещё осталось в buffer.
+                        try {
+                            flushBuffer()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            Log.e(TAG, "Final flush failed", e)
+                        }
+                    }
+                }
+
+                if (hasNewData.get()) {
+                    scope.launch { enforceCacheLimit() }
+                }
+
+                hasNewData.get()
+            } finally {
+                isRefreshing.set(false)
+            }
         }
 
     fun syncWithBackend() {
@@ -370,7 +465,13 @@ object RssRepository {
     // Сохранение статей
     // ---------------------------------------------------------
 
+    /**
+     * Сохраняет пачку статей в одной транзакции Room.
+     * Транзакция гарантирует, что PagingSource и Flow инвалидируются один раз
+     * на всю пачку, а не на каждую строку.
+     */
     private suspend fun saveArticles(list: List<Article>) {
+        if (list.isEmpty()) return
 
         val now = System.currentTimeMillis()
         val minPublished = now - cachePolicy.maxAgeMillis
@@ -382,31 +483,31 @@ object RssRepository {
 
         if (candidates.isEmpty()) return
 
-        val existingIds = HashSet<String>()
-        candidates
-            .map { it.id }
-            .chunked(400)
-            .forEach { ids -> existingIds.addAll(dao.existingIds(ids)) }
-
-        val entities = withContext(Dispatchers.Default) {
+        database.withTransaction {
+            val existingIds = HashSet<String>()
             candidates
+                .map { it.id }
+                .chunked(400)
+                .forEach { ids -> existingIds.addAll(dao.existingIds(ids)) }
+
+            val entities = candidates
                 .filter { it.id !in existingIds }
                 .map { it.toEntity(fetchedAt = now) }
-        }
 
-        if (entities.isNotEmpty()) {
-            dao.insertIgnore(entities)
-        }
-
-        candidates
-            .filter { it.sourceId.isNotEmpty() }
-            .groupBy { it.sourceId }
-            .forEach { (sourceId, items) ->
-                items
-                    .map { it.id }
-                    .chunked(400)
-                    .forEach { ids -> dao.adoptArticles(sourceId, ids) }
+            if (entities.isNotEmpty()) {
+                dao.insertIgnore(entities)
             }
+
+            candidates
+                .filter { it.sourceId.isNotEmpty() }
+                .groupBy { it.sourceId }
+                .forEach { (sourceId, items) ->
+                    items
+                        .map { it.id }
+                        .chunked(400)
+                        .forEach { ids -> dao.adoptArticles(sourceId, ids) }
+                }
+        }
     }
 
     // ---------------------------------------------------------

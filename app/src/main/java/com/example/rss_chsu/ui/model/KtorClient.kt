@@ -12,6 +12,8 @@ import kotlinx.serialization.json.Json
 object KtorClient {
     const val BASE_URL = "https://httpbin.org"
 
+    private const val TIMEOUT_MILLIS = 8_000L
+
     val httpClient = HttpClient(Android) {
         followRedirects = true
 
@@ -23,9 +25,9 @@ object KtorClient {
         }
 
         install(HttpTimeout) {
-            requestTimeoutMillis = 3_000
-            connectTimeoutMillis = 3_000
-            socketTimeoutMillis = 3_000
+            requestTimeoutMillis = TIMEOUT_MILLIS
+            connectTimeoutMillis = TIMEOUT_MILLIS
+            socketTimeoutMillis = TIMEOUT_MILLIS
         }
 
         install(ContentNegotiation) {
@@ -37,8 +39,8 @@ object KtorClient {
         }
 
         engine {
-            connectTimeout = 3_000
-            socketTimeout = 3_000
+            connectTimeout = TIMEOUT_MILLIS.toInt()
+            socketTimeout = TIMEOUT_MILLIS.toInt()
         }
     }
 }

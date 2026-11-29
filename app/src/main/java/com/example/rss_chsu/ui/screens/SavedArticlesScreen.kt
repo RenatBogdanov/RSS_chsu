@@ -19,6 +19,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
 import com.example.rss_chsu.data.local.SourceNameIndex
+import com.example.rss_chsu.ui.components.FeedArticleRowSkeleton
 import com.example.rss_chsu.ui.components.ScrollToTopFab
 import com.example.rss_chsu.ui.components.TopAppLogoBar
 import com.example.rss_chsu.ui.model.Article
@@ -54,8 +55,10 @@ fun SavedArticlesScreen(
 
         when {
             savedArticles.loadState.refresh is LoadState.Loading && savedArticles.itemCount == 0 -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = DarkPrimary)
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    items(6) {
+                        FeedArticleRowSkeleton()
+                    }
                 }
             }
             savedArticles.itemCount == 0 && savedArticles.loadState.refresh is LoadState.Error -> {
@@ -88,7 +91,6 @@ fun SavedArticlesScreen(
                 }
             }
             else -> {
-                // ── Кнопка «Наверх» ────────────────────────────────────────
                 val listState = rememberLazyListState()
                 val coroutineScope = rememberCoroutineScope()
                 val showScrollToTop = remember {
@@ -160,7 +162,6 @@ fun SavedArticlesScreen(
                         onClick = { coroutineScope.launch { listState.animateScrollToItem(0) } }
                     )
                 }
-                // ───────────────────────────────────────────────────────────
             }
         }
     }

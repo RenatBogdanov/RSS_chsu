@@ -41,6 +41,8 @@ import com.example.rss_chsu.data.local.ArticleCounts
 import com.example.rss_chsu.data.local.ArticlePagingRepository
 import com.example.rss_chsu.data.local.ArticleStatus
 import com.example.rss_chsu.data.local.SourceNameIndex
+import com.example.rss_chsu.ui.components.FeaturedArticleSkeleton
+import com.example.rss_chsu.ui.components.FeedArticleRowSkeleton
 import com.example.rss_chsu.ui.components.RssIcons
 import com.example.rss_chsu.ui.components.ScrollToTopFab
 import com.example.rss_chsu.ui.components.TopAppLogoBar
@@ -74,6 +76,7 @@ fun TodayFeedScreen(
     var selectedSources by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
 
     val articleStatuses by feedViewModel.articleStatuses.collectAsState()
     val isLargeCards by ThemeManager.isLargeCards.collectAsState()
@@ -144,8 +147,12 @@ fun TodayFeedScreen(
                             if (!isRefreshing) {
                                 coroutineScope.launch {
                                     isRefreshing = true
-                                    RssRepository.refreshAllSources()
-                                    isRefreshing = false
+                                    try {
+                                        RssRepository.refreshAllSources()
+                                        refreshTrigger++
+                                    } finally {
+                                        isRefreshing = false
+                                    }
                                 }
                             }
                         },
@@ -203,6 +210,8 @@ fun TodayFeedScreen(
         ) { page ->
             FeedPage(
                 pageIndex = page,
+                pagerState = pagerState,
+                refreshTrigger = refreshTrigger,
                 filteredPersonalized = filteredPersonalized,
                 articleStatuses = articleStatuses,
                 isLargeCards = isLargeCards,
@@ -402,6 +411,8 @@ private fun CustomTabRow(
 @Composable
 private fun FeedPage(
     pageIndex: Int,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    refreshTrigger: Int,
     filteredPersonalized: List<Article>,
     articleStatuses: Map<String, ArticleStatus>,
     isLargeCards: Boolean,
@@ -417,6 +428,18 @@ private fun FeedPage(
 ) {
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(refreshTrigger) {
+        if (refreshTrigger > 0 && pagerState.currentPage == pageIndex) {
+            if (listState.layoutInfo.totalItemsCount > 0) {
+                if (listState.firstVisibleItemIndex > 20) {
+                    listState.scrollToItem(0)
+                } else {
+                    listState.animateScrollToItem(0)
+                }
+            }
+        }
+    }
 
     val showScrollToTop = remember {
         derivedStateOf { listState.canScrollBackward }
@@ -450,7 +473,28 @@ private fun FeedPage(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 160.dp)
         ) {
-            if (!hasVisibleItems && refreshState is LoadState.Error) {
+            if (!hasVisibleItems && (refreshState is LoadState.Loading || isRefreshing)) {
+                if (isLargeCards) {
+                    items(
+                        count = 7,
+                        key = { idx -> "skeleton_featured_${pageIndex}_$idx" },
+                        contentType = { "skeleton_featured" }
+                    ) {
+                        FeaturedArticleSkeleton()
+                    }
+                } else {
+                    item(key = "skeleton_featured_$pageIndex", contentType = "skeleton_featured") {
+                        FeaturedArticleSkeleton()
+                    }
+                    items(
+                        count = 6,
+                        key = { idx -> "skeleton_row_${pageIndex}_$idx" },
+                        contentType = { "skeleton_row" }
+                    ) {
+                        FeedArticleRowSkeleton()
+                    }
+                }
+            } else if (!hasVisibleItems && refreshState is LoadState.Error) {
                 item(key = "error_$pageIndex", contentType = "error") {
                     TextButton(
                         onClick = { pagedArticles.retry() },
@@ -642,7 +686,7 @@ fun FeaturedArticleCard(
     sourceNameIndex: SourceNameIndex = SourceNameIndex()
 ) {
     val context = LocalContext.current
-    val currentFont = LocalAppFont.current.toFontFamily()   // ← новое
+    val currentFont = LocalAppFont.current.toFontFamily()
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -670,7 +714,7 @@ fun FeaturedArticleCard(
                     val imageModel = remember(article.imageUrl) {
                         ImageRequest.Builder(context)
                             .data(article.imageUrl)
-                            .size(600)
+                            .size(640, 360)
                             .crossfade(100)
                             .build()
                     }
@@ -720,7 +764,7 @@ fun FeaturedArticleCard(
             Text(
                 text = article.title,
                 fontSize = 16.sp,
-                fontFamily = currentFont,                    // ← было FontFamily.Serif
+                fontFamily = currentFont,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
                 lineHeight = 21.sp,
@@ -755,7 +799,7 @@ fun FeedArticleRow(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val currentFont = LocalAppFont.current.toFontFamily()   // ← новое
+    val currentFont = LocalAppFont.current.toFontFamily()
 
     Column(
         modifier = Modifier
@@ -799,7 +843,7 @@ fun FeedArticleRow(
                 Text(
                     text = article.title,
                     fontSize = 14.sp,
-                    fontFamily = currentFont,                // ← было FontFamily.Serif
+                    fontFamily = currentFont,
                     fontWeight = FontWeight.SemiBold,
                     color = TextPrimary,
                     maxLines = 2,

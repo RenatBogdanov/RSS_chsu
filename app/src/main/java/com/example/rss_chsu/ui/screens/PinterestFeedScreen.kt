@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +50,7 @@ fun PinterestFeedScreen(
     val personalizedArticles by feedViewModel.personalizedArticles.collectAsState()
     val articleStatuses by feedViewModel.articleStatuses.collectAsState()
     val coroutineScope = rememberCoroutineScope()
+    val gridState = rememberLazyStaggeredGridState()
     var isRefreshing by remember { mutableStateOf(false) }
 
     Column(
@@ -63,8 +65,14 @@ fun PinterestFeedScreen(
                     onClick = {
                         if (!isRefreshing) coroutineScope.launch {
                             isRefreshing = true
-                            RssRepository.refreshAllSources()
-                            isRefreshing = false
+                            try {
+                                RssRepository.refreshAllSources()
+                                if (gridState.layoutInfo.totalItemsCount > 0) {
+                                    gridState.animateScrollToItem(0)
+                                }
+                            } finally {
+                                isRefreshing = false
+                            }
                         }
                     },
                     enabled = !isRefreshing,
@@ -98,6 +106,7 @@ fun PinterestFeedScreen(
             }
         } else {
             LazyVerticalStaggeredGrid(
+                state = gridState,
                 columns = StaggeredGridCells.Fixed(2),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, 120.dp),
@@ -213,6 +222,7 @@ private fun PinterestCard(
                     val imageModel = remember(article.imageUrl) {
                         ImageRequest.Builder(context)
                             .data(article.imageUrl)
+                            .size(450, 600)
                             .crossfade(150)
                             .build()
                     }

@@ -16,7 +16,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -58,7 +57,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -66,17 +64,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
-import coil.ImageLoader
+import coil.Coil
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.example.rss_chsu.data.local.ArticleStatus
+import com.example.rss_chsu.ui.components.ArticleReaderSkeleton
 import com.example.rss_chsu.ui.components.RssIcons
 import com.example.rss_chsu.ui.model.Article
 import com.example.rss_chsu.ui.model.RssRepository
 import com.example.rss_chsu.ui.theme.*
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -293,7 +292,7 @@ fun ArticleReaderScreen(
 
         HorizontalPager(
             state = pagerState,
-            beyondViewportPageCount = 1,
+            beyondViewportPageCount = 0,
             key = { page -> articles[page].id },
             modifier = Modifier.weight(1f)
         ) { page ->
@@ -423,10 +422,6 @@ fun ArticleReaderScreen(
     }
 }
 
-// ──────────────────────────────────────────────────────────────────────────
-// Одна «страница» пейджера
-// ──────────────────────────────────────────────────────────────────────────
-
 @Composable
 private fun ArticlePage(
     article: Article,
@@ -434,11 +429,12 @@ private fun ArticlePage(
     recommendations: List<Article> = emptyList(),
     onRecommendationClick: (String) -> Unit = {}
 ) {
-    val articleFlow = remember(article.id) { RssRepository.observeArticle(article.id) }
-    val fullArticle by articleFlow.collectAsState(initial = article)
+    val articleFlow: Flow<Article?> = remember(article.id) { RssRepository.observeArticle(article.id) }
+    val fullArticle by articleFlow.collectAsState(initial = null)
 
     ArticleContent(
         article = fullArticle ?: article,
+        isLoading = fullArticle == null,
         showDetails = showDetails,
         recommendations = recommendations,
         onRecommendationClick = onRecommendationClick
@@ -446,39 +442,9 @@ private fun ArticlePage(
 }
 
 @Composable
-private fun ShimmerBlock(widthFraction: Float, height: Dp) {
-    val base = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
-    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
-
-    var flag by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(700)
-            flag = !flag
-        }
-    }
-    val alpha by animateFloatAsState(
-        targetValue = if (flag) 1f else 0.5f,
-        animationSpec = tween(700),
-        label = "shimmer"
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth(widthFraction)
-            .height(height)
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (alpha > 0.75f) highlight else base)
-    )
-}
-
-// ──────────────────────────────────────────────────────────────────────────
-// Тело статьи + блок «Похожие статьи» в конце
-// ──────────────────────────────────────────────────────────────────────────
-
-@Composable
 private fun ArticleContent(
     article: Article,
+    isLoading: Boolean = false,
     showDetails: Boolean,
     recommendations: List<Article> = emptyList(),
     onRecommendationClick: (String) -> Unit = {}
@@ -610,6 +576,13 @@ private fun ArticleContent(
         var imageLoadFailed by remember(article.imageUrl) { mutableStateOf(false) }
         if (article.imageUrl.isNotBlank() && !imageLoadFailed) {
             Spacer(modifier = Modifier.height(12.dp))
+            val articleImageRequest = remember(article.imageUrl) {
+                ImageRequest.Builder(context)
+                    .data(article.imageUrl)
+                    .size(900, 600)
+                    .crossfade(150)
+                    .build()
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -620,7 +593,7 @@ private fun ArticleContent(
                 contentAlignment = Alignment.Center
             ) {
                 SubcomposeAsyncImage(
-                    model = article.imageUrl,
+                    model = articleImageRequest,
                     contentDescription = "Открыть изображение",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
@@ -630,38 +603,42 @@ private fun ArticleContent(
         }
         Spacer(modifier = Modifier.height(14.dp))
 
-        if (cleanCont.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                cleanCont.split("\n\n").filter { it.isNotBlank() }.forEach { paragraph ->
-                    Text(
-                        text = paragraph.trim(),
-                        fontSize = 17.sp,
-                        fontFamily = currentFont,
-                        color = TextPrimary,
-                        lineHeight = 26.sp
-                    )
+        if (isLoading && cleanCont.isEmpty()) {
+            ArticleReaderSkeleton()
+        } else {
+            if (cleanCont.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    cleanCont.split("\n\n").filter { it.isNotBlank() }.forEach { paragraph ->
+                        Text(
+                            text = paragraph.trim(),
+                            fontSize = 17.sp,
+                            fontFamily = currentFont,
+                            color = TextPrimary,
+                            lineHeight = 26.sp
+                        )
+                    }
                 }
             }
-        }
-        if (cleanCont.isEmpty() || cleanCont.length <= cleanSub.length + 20) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Этот источник не передаёт в ленте полный текст статьи. Прочитать её целиком можно на сайте.",
-                fontSize = 13.sp,
-                color = TextSecondary,
-                lineHeight = 19.sp
-            )
-            if (browserIntent != null) {
+            if (cleanCont.isEmpty() || cleanCont.length <= cleanSub.length + 20) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Читать на сайте",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = DarkPrimary,
-                    modifier = Modifier.clickable {
-                        try { context.startActivity(browserIntent) } catch (_: Exception) {}
-                    }
+                    text = "Этот источник не передаёт в ленте полный текст статьи. Прочитать её целиком можно на сайте.",
+                    fontSize = 13.sp,
+                    color = TextSecondary,
+                    lineHeight = 19.sp
                 )
+                if (browserIntent != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Читать на сайте",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DarkPrimary,
+                        modifier = Modifier.clickable {
+                            try { context.startActivity(browserIntent) } catch (_: Exception) {}
+                        }
+                    )
+                }
             }
         }
 
@@ -675,10 +652,6 @@ private fun ArticleContent(
         Spacer(modifier = Modifier.height(20.dp))
     }
 }
-
-// ──────────────────────────────────────────────────────────────────────────
-// Блок «Похожие статьи»
-// ──────────────────────────────────────────────────────────────────────────
 
 @Composable
 private fun SimilarArticlesBlock(
@@ -784,10 +757,6 @@ private fun SimilarArticleRow(
     }
 }
 
-// ──────────────────────────────────────────────────────────────────────────
-// Полноэкранный просмотрщик изображения
-// ──────────────────────────────────────────────────────────────────────────
-
 @Composable
 private fun FullScreenImageViewer(
     imageUrl: String,
@@ -798,6 +767,14 @@ private fun FullScreenImageViewer(
     var isSaving by remember { mutableStateOf(false) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+
+    val fullScreenRequest = remember(imageUrl) {
+        ImageRequest.Builder(context)
+            .data(imageUrl)
+            .size(1600)
+            .crossfade(150)
+            .build()
+    }
 
     val startSaving: () -> Unit = {
         if (!isSaving) {
@@ -843,7 +820,7 @@ private fun FullScreenImageViewer(
                 }
         ) {
             SubcomposeAsyncImage(
-                model = imageUrl,
+                model = fullScreenRequest,
                 contentDescription = "Полноэкранное изображение",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
@@ -925,7 +902,8 @@ private val DownloadIcon: ImageVector by lazy {
 private suspend fun saveImageToGallery(context: Context, imageUrl: String): Boolean =
     withContext(Dispatchers.IO) {
         try {
-            val loader = ImageLoader(context)
+            // Используем общий синглтон Coil — не поднимаем новые кэши и пулы потоков
+            val loader = Coil.imageLoader(context)
             val request = ImageRequest.Builder(context)
                 .data(imageUrl).allowHardware(false).build()
             val result = loader.execute(request)
