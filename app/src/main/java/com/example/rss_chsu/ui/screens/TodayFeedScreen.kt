@@ -4,126 +4,131 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.paging.LoadState
+import androidx.paging.PagingData
+import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.compose.itemKey
 import coil.compose.AsyncImage
-import com.example.rss_chsu.ui.components.LoadMoreEffect
+import coil.request.ImageRequest
+import com.example.rss_chsu.data.local.ArticleCounts
+import com.example.rss_chsu.data.local.ArticlePagingRepository
+import com.example.rss_chsu.data.local.ArticleStatus
+import com.example.rss_chsu.data.local.SourceNameIndex
+import com.example.rss_chsu.ui.components.FeaturedArticleSkeleton
+import com.example.rss_chsu.ui.components.FeedArticleRowSkeleton
 import com.example.rss_chsu.ui.components.RssIcons
+import com.example.rss_chsu.ui.components.ScrollToTopFab
 import com.example.rss_chsu.ui.components.TopAppLogoBar
 import com.example.rss_chsu.ui.model.Article
+import com.example.rss_chsu.ui.model.FeedViewModel
 import com.example.rss_chsu.ui.model.Folder
-import com.example.rss_chsu.ui.model.PopularSources
 import com.example.rss_chsu.ui.model.RssRepository
 import com.example.rss_chsu.ui.model.Source
 import com.example.rss_chsu.ui.theme.*
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-/** Размер порции ленты: столько статей добавляется, когда пользователь доскроллил до конца. */
-private const val PAGE_SIZE = 30
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayFeedScreen(
-    articlesList: List<Article>,
     personalizedArticles: List<Article>,
+    totalArticleCount: Int,
+    unreadArticleCount: Int,
     sourcesList: List<Source>,
     foldersList: List<Folder>,
+    feedViewModel: FeedViewModel,
     onArticleClick: (Article) -> Unit,
-    onBookmarkClick: (Article) -> Unit,
-    onFilterClick: () -> Unit = {}
+    onBookmarkClick: (Article) -> Unit
 ) {
-    var selectedFilterIndex by remember { mutableIntStateOf(0) }
-    val listState = rememberLazyListState()
-
-    var isRefreshing by remember { mutableStateOf(false) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
 
-    var isAscendingSort by remember { mutableStateOf(false) } // false = сначала новые, true = сначала старые
+    var isAscendingSort by remember { mutableStateOf(false) }
     var selectedFolders by remember { mutableStateOf<Set<String>>(emptySet()) }
     var selectedSources by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showFilterSheet by remember { mutableStateOf(false) }
+    var isRefreshing by remember { mutableStateOf(false) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
 
-    val unreadCount = remember(articlesList) { articlesList.count { !it.isRead } }
+    val articleStatuses by feedViewModel.articleStatuses.collectAsState()
+    val isLargeCards by ThemeManager.isLargeCards.collectAsState()
 
-    val filterOptions = remember(articlesList.size, personalizedArticles.size, unreadCount) {
-        listOf("Все (${articlesList.size})", "Для вас (${personalizedArticles.size})", "Новые ($unreadCount)")
+    val sourceNamePairs = remember(sourcesList) { sourcesList.map { it.name to it.domain } }
+    val sourceNameIndex = remember(sourceNamePairs) {
+        SourceNameIndex(SourceNameResolver.indexForEntries(sourceNamePairs))
     }
 
-    // Показываем статьи порциями: сначала PAGE_SIZE, остальные подгружаются при прокрутке к концу списка.
-    // Фильтры, сортировка и счётчики работают по полному (облегчённому) списку, поэтому остаются точными.
-    var displayLimit by remember { mutableIntStateOf(PAGE_SIZE) }
+    val sourceFolderPairs = remember(sourcesList) { sourcesList.map { it.domain to it.folderName } }
+    val sourceFolderByDomain = remember(sourceFolderPairs) { sourceFolderPairs.toMap() }
 
-    // Источник статьи находим по явной связи sourceId, а не перебором с угадыванием по названиям
-    val sourceByDomain = remember(sourcesList) { sourcesList.associateBy { it.domain } }
+    val selectedSourceDomains = remember(selectedSources) { selectedSources.toList() }
+    val folderNames = remember(selectedFolders) { selectedFolders.toList() }
 
-    // 1. Сырой список для текущей вкладки
-    val rawTabArticles = remember(selectedFilterIndex, articlesList, personalizedArticles, selectedFolders, selectedSources, sourcesList) {
-        val baseList = when (selectedFilterIndex) {
-            1 -> personalizedArticles // Для вас
-            2 -> articlesList.filter { !it.isFeatured && !it.isRead } // Новые (непрочитанные)
-            else -> articlesList.filter { !it.isFeatured } // Все
-        }
-
+    val filteredPersonalized = remember(personalizedArticles, selectedFolders, selectedSources, sourceFolderByDomain) {
         if (selectedFolders.isEmpty() && selectedSources.isEmpty()) {
-            baseList
+            personalizedArticles
         } else {
-            baseList.filter { article ->
-                // Находим источник статьи
-                val source = sourceByDomain[article.sourceId]
-                val matchesFolder = selectedFolders.isNotEmpty() && source?.folderName in selectedFolders
-                val matchesSource = selectedSources.isNotEmpty() && source?.name in selectedSources
+            personalizedArticles.filter { article ->
+                val folderName = sourceFolderByDomain[article.sourceId]
+                val matchesFolder = selectedFolders.isNotEmpty() && folderName in selectedFolders
+                val matchesSource = article.sourceId in selectedSources
                 matchesFolder || matchesSource
             }
         }
     }
 
-    // 2. Находим главную статью в зависимости от вкладки и сортировки
-    val featured = remember(rawTabArticles, selectedFilterIndex, isAscendingSort, articlesList) {
-        if (selectedFilterIndex == 0 && !isAscendingSort) {
-            // Для "Все" и "Сначала новые" берем специальную главную
-            articlesList.find { it.isFeatured } ?: articlesList.firstOrNull()
-        } else {
-            // Для остальных вкладок и сортировок - просто берем первую сверху
-            if (isAscendingSort) rawTabArticles.lastOrNull() else rawTabArticles.firstOrNull()
-        }
+    val hasActiveFilter = selectedFolders.isNotEmpty() || selectedSources.isNotEmpty()
+
+    val filteredDbCounts by remember(selectedSourceDomains, folderNames) {
+        ArticlePagingRepository.observeFilteredArticleCounts(
+            sourceDomains = selectedSourceDomains,
+            folderNames = folderNames
+        )
+    }.collectAsState(
+        initial = ArticleCounts(
+            total = totalArticleCount,
+            unread = unreadArticleCount
+        )
+    )
+
+    val displayedTotalCount = if (hasActiveFilter) filteredDbCounts.total else totalArticleCount
+    val displayedUnreadCount = if (hasActiveFilter) filteredDbCounts.unread else unreadArticleCount
+    val displayedPersonalizedCount = filteredPersonalized.size
+
+    val filterOptions = remember(displayedTotalCount, displayedPersonalizedCount, displayedUnreadCount) {
+        listOf(
+            "Все ($displayedTotalCount)",
+            "Для вас ($displayedPersonalizedCount)",
+            "Новые ($displayedUnreadCount)"
+        )
     }
-
-    // 3. Убираем главную статью из списка и применяем сортировку
-    val sortedAll = remember(rawTabArticles, featured, isAscendingSort, selectedFilterIndex) {
-        val withoutFeatured = rawTabArticles.filter { it.id != featured?.id }
-        // Если вкладка "Для вас", не переворачиваем (там сортировка по релевантности)
-        if (isAscendingSort && selectedFilterIndex != 1) withoutFeatured.reversed() else withoutFeatured
-    }
-
-    // 4. Порция для показа. Лимит применяется после сортировки: иначе при «сначала старые» показывались бы
-    // не самые старые статьи, а перевёрнутые самые новые
-    val sortedArticles = remember(sortedAll, displayLimit) { sortedAll.take(displayLimit) }
-    val hasMore = sortedAll.size > displayLimit
-
-    // При смене вкладки, сортировки или фильтров начинаем с первой порции
-    LaunchedEffect(selectedFilterIndex, isAscendingSort, selectedFolders, selectedSources) {
-        displayLimit = PAGE_SIZE
-        listState.scrollToItem(0)
-    }
-
-    LoadMoreEffect(listState, enabled = hasMore) { displayLimit += PAGE_SIZE }
 
     Column(
         modifier = Modifier
@@ -132,7 +137,35 @@ fun TodayFeedScreen(
     ) {
         TopAppLogoBar(
             rightAction = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (!isRefreshing) {
+                                coroutineScope.launch {
+                                    isRefreshing = true
+                                    try {
+                                        RssRepository.refreshAllSources()
+                                        refreshTrigger++
+                                    } finally {
+                                        isRefreshing = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isRefreshing,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Обновить",
+                            tint = DarkPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
                     IconButton(
                         onClick = { showFilterSheet = true },
                         modifier = Modifier.size(32.dp)
@@ -148,132 +181,52 @@ fun TodayFeedScreen(
             }
         )
 
-        if (isRefreshing) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = DarkPrimary)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+        ) {
+            if (isRefreshing) {
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxSize(),
+                    color = DarkPrimary
+                )
+            }
         }
 
-        if (articlesList.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "Лента пока пуста",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Перейдите во вкладку «Подписки», чтобы добавить RSS-источник.",
-                        fontSize = 14.sp,
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center
-                    )
-                }
+        CustomTabRow(
+            pagerState = pagerState,
+            filterOptions = filterOptions,
+            onTabClick = { index ->
+                coroutineScope.launch { pagerState.animateScrollToPage(index) }
             }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 120.dp)
-            ) {
-                // Filter and Sort Segmented Control
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // Filter Segmented Control
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .background(ChipUnselected, RoundedCornerShape(14.dp))
-                                .height(40.dp)
-                                .padding(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            filterOptions.forEachIndexed { index, optionText ->
-                                val isSelected = selectedFilterIndex == index
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent)
-                                        .clickable { selectedFilterIndex = index },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = optionText,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) TextPrimary else TextSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+        )
 
-                // Featured Article Card
-                if (featured != null) {
-                    item(key = "featured_${featured.id}") {
-                        FeaturedArticleCard(
-                            article = featured,
-                            onClick = { onArticleClick(featured) },
-                            onBookmarkClick = { onBookmarkClick(featured) }
-                        )
-                    }
-                }
-
-                // Article List Items
-                items(sortedArticles, key = { it.id }, contentType = { "article" }) { article ->
-                    FeedArticleRow(
-                        article = article,
-                        sourcesList = sourcesList,
-                        onClick = { onArticleClick(article) }
-                    )
-                }
-
-                // Индикатор конца списка: только когда подгружать больше нечего
-                if (!hasMore) item(key = "end_of_list_indicator") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 32.dp, horizontal = 16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = TextSecondary.copy(alpha = 0.5f),
-                            modifier = Modifier.size(32.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(
-                            text = "Вы просмотрели все доступные новости.",
-                            fontSize = 14.sp,
-                            color = TextSecondary,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
-            }
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = !showFilterSheet
+        ) { page ->
+            FeedPage(
+                pageIndex = page,
+                pagerState = pagerState,
+                refreshTrigger = refreshTrigger,
+                filteredPersonalized = filteredPersonalized,
+                articleStatuses = articleStatuses,
+                isLargeCards = isLargeCards,
+                isAscendingSort = isAscendingSort,
+                selectedSourceDomains = selectedSourceDomains,
+                folderNames = folderNames,
+                feedViewModel = feedViewModel,
+                sourceNameIndex = sourceNameIndex,
+                onArticleClick = onArticleClick,
+                onBookmarkClick = onBookmarkClick,
+                totalArticleCount = displayedTotalCount,
+                isRefreshing = isRefreshing
+            )
         }
 
         if (showFilterSheet) {
-            @OptIn(ExperimentalMaterial3Api::class)
             ModalBottomSheet(
                 onDismissRequest = { showFilterSheet = false },
                 containerColor = MaterialTheme.colorScheme.surface
@@ -286,8 +239,6 @@ fun TodayFeedScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text("Настройки ленты", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-
-                    // Сортировка по времени
                     Text("Сортировка по времени", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                     Row(
                         modifier = Modifier
@@ -306,7 +257,12 @@ fun TodayFeedScreen(
                                 .clickable { isAscendingSort = false },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Сначала новые", fontSize = 13.sp, fontWeight = if (!isAscendingSort) FontWeight.Bold else FontWeight.Medium, color = if (!isAscendingSort) TextPrimary else TextSecondary)
+                            Text(
+                                "Сначала новые",
+                                fontSize = 13.sp,
+                                fontWeight = if (!isAscendingSort) FontWeight.Bold else FontWeight.Medium,
+                                color = if (!isAscendingSort) TextPrimary else TextSecondary
+                            )
                         }
                         Box(
                             modifier = Modifier
@@ -317,16 +273,20 @@ fun TodayFeedScreen(
                                 .clickable { isAscendingSort = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Сначала старые", fontSize = 13.sp, fontWeight = if (isAscendingSort) FontWeight.Bold else FontWeight.Medium, color = if (isAscendingSort) TextPrimary else TextSecondary)
+                            Text(
+                                "Сначала старые",
+                                fontSize = 13.sp,
+                                fontWeight = if (isAscendingSort) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isAscendingSort) TextPrimary else TextSecondary
+                            )
                         }
                     }
 
-                    // Фильтр по папкам
                     if (foldersList.isNotEmpty()) {
                         Text("Показывать папки", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(foldersList, key = { it.id }) { folder ->
-                                val isSelected = selectedFolders.contains(folder.name)
+                                val isSelected = folder.name in selectedFolders
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
                                     color = if (isSelected) DarkPrimary else ChipUnselected,
@@ -337,7 +297,7 @@ fun TodayFeedScreen(
                                     Text(
                                         text = folder.name,
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                        color = if (isSelected) Color.White else TextPrimary,
+                                        color = if (isSelected) OnDarkPrimary else TextPrimary,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -346,23 +306,22 @@ fun TodayFeedScreen(
                         }
                     }
 
-                    // Фильтр по источникам
                     if (sourcesList.isNotEmpty()) {
                         Text("Показывать источники", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(sourcesList, key = { it.id }) { source ->
-                                val isSelected = selectedSources.contains(source.name)
+                                val isSelected = source.domain in selectedSources
                                 Surface(
                                     shape = RoundedCornerShape(20.dp),
                                     color = if (isSelected) DarkPrimary else ChipUnselected,
                                     modifier = Modifier.clickable {
-                                        selectedSources = if (isSelected) selectedSources - source.name else selectedSources + source.name
+                                        selectedSources = if (isSelected) selectedSources - source.domain else selectedSources + source.domain
                                     }
                                 ) {
                                     Text(
                                         text = source.name,
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                        color = if (isSelected) Color.White else TextPrimary,
+                                        color = if (isSelected) OnDarkPrimary else TextPrimary,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -376,13 +335,320 @@ fun TodayFeedScreen(
                         onClick = { showFilterSheet = false },
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = DarkPrimary)
+                        colors = ButtonDefaults.buttonColors(containerColor = DarkPrimary, contentColor = OnDarkPrimary)
                     ) {
-                        Text("Применить", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Применить", color = OnDarkPrimary, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CustomTabRow(
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    filterOptions: List<String>,
+    onTabClick: (Int) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        var rowWidthPx by remember { mutableStateOf(0) }
+        val tabWidthPx = if (filterOptions.isEmpty()) 0f else rowWidthPx.toFloat() / filterOptions.size
+        val tabWidthDp = with(LocalDensity.current) { tabWidthPx.toDp() }
+        val currentPage = pagerState.currentPage
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .onSizeChanged { rowWidthPx = it.width }
+                .background(ChipUnselected, RoundedCornerShape(14.dp))
+                .height(40.dp)
+                .padding(4.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(tabWidthDp)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        translationX = tabWidthPx *
+                                (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                    }
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+            )
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                filterOptions.forEachIndexed { index, optionText ->
+                    val isSelected = currentPage == index
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable { onTabClick(index) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = optionText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSelected) TextPrimary else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedPage(
+    pageIndex: Int,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    refreshTrigger: Int,
+    filteredPersonalized: List<Article>,
+    articleStatuses: Map<String, ArticleStatus>,
+    isLargeCards: Boolean,
+    isAscendingSort: Boolean,
+    selectedSourceDomains: List<String>,
+    folderNames: List<String>,
+    feedViewModel: FeedViewModel,
+    sourceNameIndex: SourceNameIndex,
+    onArticleClick: (Article) -> Unit,
+    onBookmarkClick: (Article) -> Unit,
+    totalArticleCount: Int,
+    isRefreshing: Boolean = false
+) {
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(refreshTrigger) {
+        if (refreshTrigger > 0 && pagerState.currentPage == pageIndex) {
+            if (listState.layoutInfo.totalItemsCount > 0) {
+                if (listState.firstVisibleItemIndex > 20) {
+                    listState.scrollToItem(0)
+                } else {
+                    listState.animateScrollToItem(0)
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(isAscendingSort, selectedSourceDomains, folderNames) {
+        if (listState.layoutInfo.totalItemsCount > 0) {
+            listState.scrollToItem(0)
+        }
+    }
+
+    val showScrollToTop = remember {
+        derivedStateOf { listState.canScrollBackward }
+    }
+
+    val pagingFlow = remember(
+        pageIndex,
+        isAscendingSort,
+        selectedSourceDomains,
+        folderNames
+    ) {
+        if (pageIndex == 1) {
+            flowOf(PagingData.empty())
+        } else {
+            feedViewModel.pagedArticles(
+                onlyUnread = pageIndex == 2,
+                oldestFirst = isAscendingSort,
+                sourceDomains = selectedSourceDomains,
+                folderNames = folderNames
+            )
+        }
+    }
+    val pagedArticles = pagingFlow.collectAsLazyPagingItems()
+
+    val refreshState = if (pageIndex == 1) LoadState.NotLoading(false) else pagedArticles.loadState.refresh
+    val hasVisibleItems = if (pageIndex == 1) filteredPersonalized.isNotEmpty() else pagedArticles.itemCount > 0
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 160.dp)
+        ) {
+            if (!hasVisibleItems && (refreshState is LoadState.Loading || isRefreshing)) {
+                if (isLargeCards) {
+                    items(
+                        count = 7,
+                        key = { idx -> "skeleton_featured_${pageIndex}_$idx" },
+                        contentType = { "skeleton_featured" }
+                    ) {
+                        FeaturedArticleSkeleton()
+                    }
+                } else {
+                    item(key = "skeleton_featured_$pageIndex", contentType = "skeleton_featured") {
+                        FeaturedArticleSkeleton()
+                    }
+                    items(
+                        count = 6,
+                        key = { idx -> "skeleton_row_${pageIndex}_$idx" },
+                        contentType = { "skeleton_row" }
+                    ) {
+                        FeedArticleRowSkeleton()
+                    }
+                }
+            } else if (!hasVisibleItems && refreshState is LoadState.Error) {
+                item(key = "error_$pageIndex", contentType = "error") {
+                    TextButton(
+                        onClick = { pagedArticles.retry() },
+                        modifier = Modifier.fillMaxWidth().padding(24.dp)
+                    ) { Text("Не удалось загрузить ленту. Повторить", color = DarkPrimary) }
+                }
+            } else if (!hasVisibleItems && refreshState is LoadState.NotLoading) {
+                item(key = "empty_$pageIndex", contentType = "empty") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 260.dp)
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = if (totalArticleCount == 0) "Лента пока пуста" else "Нет публикаций по выбранным условиям",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextPrimary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (totalArticleCount == 0) "Перейдите во вкладку «Подписки», чтобы добавить RSS-источник." else "Измените фильтр или выберите другую вкладку.",
+                                fontSize = 14.sp,
+                                color = TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else if (pageIndex == 1) {
+                itemsIndexed(
+                    filteredPersonalized,
+                    key = { _, article -> "personalized_${article.id}" },
+                    contentType = { index, _ -> if (isLargeCards || index == 0) "featured" else "row" }
+                ) { index, article ->
+                    val status = articleStatuses[article.id]
+                    val effectiveBookmarked = status?.isBookmarked ?: article.isBookmarked
+                    if (isLargeCards || index == 0) {
+                        FeaturedArticleCard(
+                            article = article,
+                            isBookmarked = effectiveBookmarked,
+                            onClick = { onArticleClick(article) },
+                            onBookmarkClick = { onBookmarkClick(article) },
+                            sourceNameIndex = sourceNameIndex
+                        )
+                    } else {
+                        FeedArticleRow(
+                            article = article,
+                            sourceNameIndex = sourceNameIndex,
+                            onClick = { onArticleClick(article) }
+                        )
+                    }
+                }
+                if (filteredPersonalized.isNotEmpty()) {
+                    item(key = "personalized_end_$pageIndex", contentType = "end") {
+                        EndOfFeedIndicator()
+                    }
+                }
+            } else {
+                items(
+                    count = pagedArticles.itemCount,
+                    key = pagedArticles.itemKey { it.id },
+                    contentType = { index -> if (isLargeCards || index == 0) "featured" else "row" }
+                ) { index ->
+                    val article = pagedArticles[index]
+                    if (article != null) {
+                        if (isLargeCards || index == 0) {
+                            val status = articleStatuses[article.id]
+                            val effectiveBookmarked = status?.isBookmarked ?: article.isBookmarked
+                            FeaturedArticleCard(
+                                article = article,
+                                isBookmarked = effectiveBookmarked,
+                                onClick = { onArticleClick(article) },
+                                onBookmarkClick = { onBookmarkClick(article) },
+                                sourceNameIndex = sourceNameIndex
+                            )
+                        } else {
+                            FeedArticleRow(
+                                article = article,
+                                sourceNameIndex = sourceNameIndex,
+                                onClick = { onArticleClick(article) }
+                            )
+                        }
+                    }
+                }
+
+                if (pagedArticles.loadState.append is LoadState.Loading) {
+                    item(key = "paging_append_loading_$pageIndex", contentType = "loading") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = DarkPrimary)
+                        }
+                    }
+                }
+                if (pagedArticles.loadState.append is LoadState.Error) {
+                    item(key = "paging_append_error_$pageIndex", contentType = "error") {
+                        TextButton(
+                            onClick = { pagedArticles.retry() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Не удалось загрузить. Повторить", color = DarkPrimary) }
+                    }
+                }
+                val appendState = pagedArticles.loadState.append
+                if (pagedArticles.itemCount > 0 && appendState is LoadState.NotLoading && appendState.endOfPaginationReached) {
+                    item(key = "end_of_list_indicator_$pageIndex", contentType = "end") {
+                        EndOfFeedIndicator()
+                    }
+                }
+            }
+        }
+
+        ScrollToTopFab(
+            visible = { showScrollToTop.value },
+            onClick = {
+                coroutineScope.launch {
+                    listState.animateScrollToItem(0)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun EndOfFeedIndicator() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 32.dp, horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            imageVector = Icons.Default.CheckCircle,
+            contentDescription = null,
+            tint = TextSecondary.copy(alpha = 0.5f),
+            modifier = Modifier.size(32.dp)
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "Вы просмотрели все доступные новости.",
+            fontSize = 14.sp,
+            color = TextSecondary,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
@@ -406,51 +672,24 @@ fun FilterChipPill(
                 text = text,
                 fontSize = 13.sp,
                 fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                color = if (isSelected) Color.White else TextPrimary
+                color = if (isSelected) OnDarkPrimary else TextPrimary
             )
         }
     }
 }
 
-fun cleanSourceName(rawName: String, sourcesList: List<Source> = emptyList()): String {
-    if (rawName.isBlank()) return "Источник"
-
-    val matched = sourcesList.find { it.name.equals(rawName, ignoreCase = true) || it.domain.equals(rawName, ignoreCase = true) }
-        ?: PopularSources.topFeeds.find { it.name.equals(rawName, ignoreCase = true) || it.domain.equals(rawName, ignoreCase = true) }
-    if (matched != null) {
-        return matched.name
-    }
-
-    var clean = rawName.trim()
-        .removePrefix("Официальный сайт города ")
-        .removePrefix("Официальный сайт ")
-        .removePrefix("Новости портала ")
-        .removePrefix("Последние новости ")
-        .removePrefix("Лента новостей ")
-        .removePrefix("Новости ")
-        .trim()
-
-    val colonIndex = clean.indexOf(':')
-    if (colonIndex > 0) {
-        clean = clean.substring(0, colonIndex).trim()
-    }
-
-    if (clean.length > 22) {
-        clean = clean.take(22).trimEnd() + "..."
-    }
-
-    return if (clean.isBlank()) rawName.take(22) else clean
-}
-
 @Composable
 fun FeaturedArticleCard(
     article: Article,
+    isBookmarked: Boolean,
     onClick: () -> Unit,
-    onBookmarkClick: () -> Unit
+    onBookmarkClick: () -> Unit,
+    sourceNameIndex: SourceNameIndex = SourceNameIndex()
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    val context = LocalContext.current
+    val currentFont = LocalAppFont.current.toFontFamily()
+
+    Column(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -466,8 +705,6 @@ fun FeaturedArticleCard(
                     .background(Color(0xFFA0A0A0)),
                 contentAlignment = Alignment.Center
             ) {
-                // Заглушка рисуется всегда, картинка ложится поверх. Так не нужна subcompose-версия
-                // загрузчика картинок, которая заметно тяжелее обычной в длинных списках
                 Icon(
                     imageVector = RssIcons.Subscriptions,
                     contentDescription = null,
@@ -475,47 +712,43 @@ fun FeaturedArticleCard(
                     modifier = Modifier.size(28.dp)
                 )
                 if (article.imageUrl.isNotEmpty()) {
+                    val imageModel = remember(article.imageUrl) {
+                        ImageRequest.Builder(context)
+                            .data(article.imageUrl)
+                            .size(640, 360)
+                            .crossfade(100)
+                            .build()
+                    }
                     AsyncImage(
-                        model = article.imageUrl,
+                        model = imageModel,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
                 }
-
+                Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.1f)))
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.1f))
-                )
-
-                // Bookmark button top-right
-                IconButton(
-                    onClick = onBookmarkClick,
-                    modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp)
+                        .padding(10.dp)
                         .size(32.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.9f))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                        .clickable { onBookmarkClick() },
+                    contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (article.isBookmarked) RssIcons.BookmarkFilled else RssIcons.Bookmark,
+                        imageVector = if (isBookmarked) RssIcons.BookmarkFilled else RssIcons.Bookmark,
                         contentDescription = "В закладки",
-                        tint = DarkPrimary,
+                        tint = TextPrimary,
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
-
             Spacer(modifier = Modifier.height(8.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                val displaySource = remember(article.sourceName) {
-                    cleanSourceName(article.sourceName)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                val displaySource = remember(article.sourceName, sourceNameIndex) {
+                    SourceNameResolver.clean(article.sourceName, sourceNameIndex.map)
                 }
                 Text(
                     text = displaySource,
@@ -526,28 +759,19 @@ fun FeaturedArticleCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                Text(
-                    text = " · ${article.date}",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextSecondary,
-                    maxLines = 1
-                )
+                Text(" · ${article.date}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TextSecondary, maxLines = 1)
             }
-
             Spacer(modifier = Modifier.height(2.dp))
-
             Text(
                 text = article.title,
                 fontSize = 16.sp,
-                fontFamily = FontFamily.Serif,
+                fontFamily = currentFont,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
                 lineHeight = 21.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-
             if (article.subtitle.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
@@ -559,7 +783,6 @@ fun FeaturedArticleCard(
                     lineHeight = 17.sp
                 )
             }
-
             Spacer(modifier = Modifier.height(4.dp))
         }
         HorizontalDivider(
@@ -573,67 +796,81 @@ fun FeaturedArticleCard(
 @Composable
 fun FeedArticleRow(
     article: Article,
-    sourcesList: List<Source> = emptyList(),
+    sourceNameIndex: SourceNameIndex,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
+    val currentFont = LocalAppFont.current.toFontFamily()
+
     Column(
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onClick() }
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            color = Color.Transparent
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp),
+                verticalArrangement = Arrangement.Center
             ) {
-                Column(
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val displaySource = remember(article.sourceName, sourcesList) {
-                            cleanSourceName(article.sourceName, sourcesList)
-                        }
-                        Text(
-                            text = displaySource,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Text(
-                            text = " · ${article.date}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextSecondary,
-                            maxLines = 1
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    val displaySource = remember(article.sourceName, sourceNameIndex) {
+                        SourceNameResolver.clean(article.sourceName, sourceNameIndex.map)
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = article.title,
-                        fontSize = 14.sp,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TextPrimary,
-                        maxLines = 2,
+                        text = displaySource,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextSecondary,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        lineHeight = 18.sp
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Text(
+                        text = " · ${article.date}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextSecondary,
+                        maxLines = 1
                     )
                 }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = article.title,
+                    fontSize = 14.sp,
+                    fontFamily = currentFont,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 18.sp
+                )
+            }
 
-                Spacer(modifier = Modifier.width(12.dp))
-
-                // Thumbnail
+            if (article.imageUrl.isNotEmpty()) {
+                val imageModel = remember(article.imageUrl) {
+                    ImageRequest.Builder(context)
+                        .data(article.imageUrl)
+                        .size(120)
+                        .crossfade(100)
+                        .build()
+                }
+                AsyncImage(
+                    model = imageModel,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFA0A0A0)),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
                 Box(
                     modifier = Modifier
                         .size(60.dp)
@@ -641,28 +878,19 @@ fun FeedArticleRow(
                         .background(Color(0xFFA0A0A0)),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Заглушка всегда снизу, картинка поверх (см. FeaturedArticleCard)
                     Icon(
                         imageVector = RssIcons.Subscriptions,
                         contentDescription = null,
                         tint = Color.White.copy(alpha = 0.6f),
                         modifier = Modifier.size(18.dp)
                     )
-                    if (article.imageUrl.isNotEmpty()) {
-                        AsyncImage(
-                            model = article.imageUrl,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    }
                 }
             }
         }
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            thickness = 0.5.dp,
-            color = ChipUnselected.copy(alpha = 0.6f)
-        )
     }
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 0.5.dp,
+        color = ChipUnselected.copy(alpha = 0.6f)
+    )
 }

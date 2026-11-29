@@ -6,8 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -15,7 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.rss_chsu.ui.components.RssIcons
+import com.example.rss_chsu.ui.components.ScrollToTopFab
 import com.example.rss_chsu.ui.components.TopAppLogoBar
 import com.example.rss_chsu.ui.model.Folder
 import com.example.rss_chsu.ui.model.RssRepository
@@ -35,16 +35,10 @@ import com.example.rss_chsu.ui.model.Source
 import com.example.rss_chsu.ui.theme.*
 import kotlinx.coroutines.launch
 
-import androidx.compose.foundation.lazy.rememberLazyListState
-
 @Composable
-fun SubscriptionsScreen(
-    onAddSourceClick: () -> Unit = {},
-    onMenuClick: () -> Unit = {}
-) {
+fun SubscriptionsScreen() {
     val realFolders by RssRepository.folders.collectAsState()
     val realSources by RssRepository.sources.collectAsState()
-    val realArticles by RssRepository.articles.collectAsState()
 
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var newFolderNameInput by remember { mutableStateOf("") }
@@ -63,29 +57,19 @@ fun SubscriptionsScreen(
 
     var rssUrlInput by remember { mutableStateOf("") }
 
+    val showScrollToTop = remember {
+        derivedStateOf { listState.canScrollBackward }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
         TopAppLogoBar(
-            title = "ПОДПИСКИ (${realSources.size})",
-            rightAction = {
-                IconButton(
-                    onClick = onMenuClick,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Меню",
-                        tint = DarkPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+            title = "ПОДПИСКИ (${realSources.size})"
         )
 
-        // Pinned Top Compact Add RSS Bar
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -97,25 +81,23 @@ fun SubscriptionsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 10.dp, end = 2.dp, top = 5.dp, bottom = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Help Button "?"
                 IconButton(
                     onClick = { showHelpDialog = true },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(35.dp)
                 ) {
                     Text(
                         text = "?",
-                        fontSize = 15.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = DarkPrimary
                     )
                 }
 
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(5.dp))
 
-                // TextField for RSS URL
                 Box(
                     modifier = Modifier.weight(1f),
                     contentAlignment = Alignment.CenterStart
@@ -123,7 +105,7 @@ fun SubscriptionsScreen(
                     if (rssUrlInput.isEmpty()) {
                         Text(
                             text = "Ссылка на RSS (https://...)",
-                            fontSize = 13.sp,
+                            fontSize = 16.sp,
                             color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -134,16 +116,15 @@ fun SubscriptionsScreen(
                         onValueChange = { rssUrlInput = it },
                         singleLine = true,
                         textStyle = LocalTextStyle.current.copy(
-                            fontSize = 13.sp,
+                            fontSize = 16.sp,
                             color = TextPrimary
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
-                // Plus IconButton in a Circle
                 IconButton(
                     onClick = {
                         if (rssUrlInput.isNotBlank()) {
@@ -159,27 +140,29 @@ fun SubscriptionsScreen(
                                 } else {
                                     addStatusMessage = "Не удалось загрузить RSS."
                                 }
+                                kotlinx.coroutines.delay(2500)
+                                addStatusMessage = null
                             }
                         }
                     },
                     enabled = !isAddingFeed && rssUrlInput.isNotBlank(),
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(35.dp)
                         .clip(CircleShape)
                         .background(if (rssUrlInput.isNotBlank()) DarkPrimary else ChipUnselected)
                 ) {
                     if (isAddingFeed) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            color = Color.White,
+                            modifier = Modifier.size(18.dp),
+                            color = OnDarkPrimary,
                             strokeWidth = 2.dp
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = "Добавить",
-                            tint = if (rssUrlInput.isNotBlank()) Color.White else TextSecondary,
-                            modifier = Modifier.size(16.dp)
+                            tint = if (rssUrlInput.isNotBlank()) OnDarkPrimary else TextSecondary,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -213,57 +196,6 @@ fun SubscriptionsScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 120.dp)
             ) {
-
-                // All Articles Banner Card
-                /*item {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .clip(RoundedCornerShape(14.dp)),
-                        color = LightSurfaceContainer
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = RssIcons.Subscriptions,
-                                    contentDescription = null,
-                                    tint = DarkPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "Все статьи",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary
-                                )
-                            }
-
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = ChipUnselected
-                            ) {
-                                Text(
-                                    text = "${realArticles.size}",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TextPrimary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                }*/
-
                 if (realFolders.isNotEmpty()) {
                     item {
                         Row(
@@ -293,7 +225,6 @@ fun SubscriptionsScreen(
                             FolderItemRow(
                                 folder = folder,
                                 sourcesInFolder = sourcesInFolder,
-                                articlesList = realArticles,
                                 onToggleExpand = {
                                     RssRepository.toggleFolderExpanded(folder.id)
                                 },
@@ -387,11 +318,10 @@ fun SubscriptionsScreen(
                 }
             }
 
-            // Floating Bottom Pill Button: "+ Создать папку"
             Button(
                 onClick = { showCreateFolderDialog = true },
                 shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = DarkPrimary),
+                colors = ButtonDefaults.buttonColors(containerColor = DarkPrimary, contentColor = OnDarkPrimary),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -401,7 +331,7 @@ fun SubscriptionsScreen(
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = OnDarkPrimary,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
@@ -409,11 +339,19 @@ fun SubscriptionsScreen(
                     text = "Создать папку",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    color = OnDarkPrimary
                 )
             }
 
-            // Create Folder Dialog
+            ScrollToTopFab(
+                visible = { showScrollToTop.value },
+                onClick = {
+                    coroutineScope.launch {
+                        listState.animateScrollToItem(0)
+                    }
+                }
+            )
+
             if (showCreateFolderDialog) {
                 AlertDialog(
                     onDismissRequest = { showCreateFolderDialog = false },
@@ -455,7 +393,6 @@ fun SubscriptionsScreen(
                 )
             }
 
-            // Help Dialog Instructions
             if (showHelpDialog) {
                 AlertDialog(
                     onDismissRequest = { showHelpDialog = false },
@@ -545,7 +482,6 @@ fun SubscriptionsScreen(
                 )
             }
 
-            // Dialog for moving a source to a folder
             if (sourceToMove != null) {
                 AlertDialog(
                     onDismissRequest = { sourceToMove = null },
@@ -563,21 +499,23 @@ fun SubscriptionsScreen(
                             LazyColumn(
                                 modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)
                             ) {
-                                item {
-                                    Text(
-                                        text = "Без папки",
-                                        fontSize = 16.sp,
-                                        color = TextPrimary,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                RssRepository.updateSourceFolder(sourceToMove!!.domain, null)
-                                                sourceToMove = null
-                                            }
-                                            .padding(vertical = 12.dp, horizontal = 8.dp)
-                                    )
+                                if (sourceToMove?.folderName != null) {
+                                    item {
+                                        Text(
+                                            text = "Без папки",
+                                            fontSize = 16.sp,
+                                            color = TextPrimary,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    RssRepository.updateSourceFolder(sourceToMove!!.domain, null)
+                                                    sourceToMove = null
+                                                }
+                                                .padding(vertical = 12.dp, horizontal = 8.dp)
+                                        )
+                                    }
                                 }
-                                items(realFolders) { folder ->
+                                items(realFolders.filter { it.name != sourceToMove?.folderName }) { folder ->
                                     Text(
                                         text = folder.name,
                                         fontSize = 16.sp,
@@ -609,12 +547,10 @@ fun SubscriptionsScreen(
 fun FolderItemRow(
     folder: Folder,
     sourcesInFolder: List<Source>,
-    articlesList: List<com.example.rss_chsu.ui.model.Article> = emptyList(),
     onToggleExpand: () -> Unit,
     onDeleteSource: (String) -> Unit,
     onMoveSource: (Source) -> Unit
 ) {
-    // Каждая статья привязана ровно к одному источнику, поэтому сумма по источникам папки точна
     val totalFolderArticles = sourcesInFolder.sumOf { it.articleCount }
 
     Column(
@@ -679,7 +615,6 @@ fun FolderItemRow(
             }
         }
 
-        // Sub-sources inside expanded folder
         AnimatedVisibility(visible = folder.isExpanded) {
             Column(
                 modifier = Modifier
@@ -696,14 +631,18 @@ fun FolderItemRow(
                 } else {
                     sourcesInFolder.forEach { source ->
                         val count = source.articleCount
-                        SwipeToDeleteContainer(
-                            onDelete = { onDeleteSource(source.domain) }
-                        ) {
-                            SourceSubItemRow(
-                                source = source,
-                                articleCount = count,
-                                horizontalPadding = 0.dp
-                            )
+                        key(source.id) {
+                            SwipeToDeleteContainer(
+                                key = source.id,
+                                onDelete = { onDeleteSource(source.domain) }
+                            ) {
+                                SourceSubItemRow(
+                                    source = source,
+                                    articleCount = count,
+                                    horizontalPadding = 0.dp,
+                                    onMoveClick = { onMoveSource(source) }
+                                )
+                            }
                         }
                     }
                 }
@@ -732,7 +671,6 @@ fun SourceSubItemRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.weight(1f)
         ) {
-            // Logo Badge
             Box(
                 modifier = Modifier
                     .size(32.dp)
@@ -786,6 +724,7 @@ fun SourceSubItemRow(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwipeToDeleteContainer(
+    key: Any? = null,
     onDelete: () -> Unit,
     content: @Composable () -> Unit
 ) {
@@ -801,32 +740,27 @@ fun SwipeToDeleteContainer(
         positionalThreshold = { it * 0.5f }
     )
 
+    LaunchedEffect(key) {
+        dismissState.reset()
+    }
+
     SwipeToDismissBox(
         state = dismissState,
         enableDismissFromStartToEnd = false,
         backgroundContent = {
-            val color by androidx.compose.animation.animateColorAsState(
-                targetValue = when (dismissState.targetValue) {
-                    SwipeToDismissBoxValue.EndToStart -> Color(0xFFFF5252)
-                    else -> MaterialTheme.colorScheme.background
-                }, label = "color"
-            )
-
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(color)
+                    .background(Color(0xFFFF5252))
                     .padding(end = 16.dp),
                 contentAlignment = Alignment.CenterEnd
             ) {
-                if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {
-                    Text(
-                        text = "Удалить",
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                Text(
+                    text = "Удалить",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         content = {

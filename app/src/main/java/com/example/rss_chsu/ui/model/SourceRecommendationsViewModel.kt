@@ -13,10 +13,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** Рекомендации источников. Отдельная ViewModel, чтобы не трогать FeedViewModel. */
 class SourceRecommendationsViewModel : ViewModel() {
 
-    /** Пересчитывается при любом изменении статей, подписок или профилей источников. */
     val recommendedSources: StateFlow<List<RecommendedSource>> = combine(
         RssRepository.articles,
         RssRepository.sources,
@@ -29,13 +27,8 @@ class SourceRecommendationsViewModel : ViewModel() {
 
     private val _subscribing = MutableStateFlow<Set<String>>(emptySet())
 
-    /** Адреса лент, на которые идёт подписка прямо сейчас (для индикатора на кнопке). */
     val subscribing: StateFlow<Set<String>> = _subscribing.asStateFlow()
 
-    /**
-     * Пробная загрузка лент каталога, чтобы оценить, какие из них подходят пользователю.
-     * Без сигналов (нет ни подписок, ни закладок, ни прочитанного) не качаем ничего.
-     */
     fun loadPreviews() {
         val hasSignals = RssRepository.sources.value.isNotEmpty() ||
                 RssRepository.articles.value.any { it.isBookmarked || it.isRead }

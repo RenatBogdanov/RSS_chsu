@@ -53,4 +53,7 @@ interface SourceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSourceProfile(profile: SourceProfileEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSourceProfiles(profiles: List<SourceProfileEntity>)
 }

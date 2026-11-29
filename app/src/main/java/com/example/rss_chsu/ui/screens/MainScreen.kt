@@ -10,8 +10,8 @@ import com.example.rss_chsu.ui.components.NavTab
 import com.example.rss_chsu.ui.components.RSSBottomBar
 import com.example.rss_chsu.ui.model.Article
 import com.example.rss_chsu.ui.model.FeedViewModel
-import com.example.rss_chsu.ui.model.RssRepository
-import kotlinx.coroutines.flow.flowOf
+import com.example.rss_chsu.ui.theme.LocalAppFont
+import com.example.rss_chsu.ui.theme.ThemeManager
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -19,89 +19,82 @@ fun MainScreen(
     feedViewModel: FeedViewModel = viewModel()
 ) {
     var currentTab by remember { mutableStateOf(NavTab.TODAY) }
-    var selectedArticle by remember { mutableStateOf<Article?>(null) }
-    var showSettingsSheet by remember { mutableStateOf(false) }
+    var selectedArticleId by remember { mutableStateOf<String?>(null) }
 
-    // Полный текст читаем отдельно и только для открытой статьи: в списках он обрезан.
-    // Этот же поток обновляется при смене закладки и статуса «прочитано».
-    // Подписки на весь список статей здесь больше нет, поэтому MainScreen не перерисовывается при каждом его изменении.
-    val articleFlow = remember(selectedArticle?.id) {
-        val id = selectedArticle?.id
-        if (id == null) flowOf<Article?>(null) else RssRepository.observeArticle(id)
-    }
-    val loadedArticle by articleFlow.collectAsState(initial = selectedArticle)
+    val articles by feedViewModel.articles.collectAsState()
+    val articleStatuses by feedViewModel.articleStatuses.collectAsState()
+    val recommendedArticles by feedViewModel.recommendedArticles.collectAsState()
+    val recommendedFor by feedViewModel.recommendedFor.collectAsState()
 
-    // loadedArticle может на мгновение остаться от предыдущей статьи, поэтому сверяем id
-    val openedArticle = selectedArticle?.let { selected ->
-        loadedArticle?.takeIf { it.id == selected.id } ?: selected
+    val appFont by ThemeManager.appFont.collectAsState()
+
+    LaunchedEffect(articles, selectedArticleId) {
+        val id = selectedArticleId ?: return@LaunchedEffect
+        if (articles.none { it.id == id }) selectedArticleId = null
     }
 
-    LaunchedEffect(selectedArticle?.id) {
-        selectedArticle?.id?.let { feedViewModel.onArticleRead(it) }
+    LaunchedEffect(selectedArticleId) {
+        selectedArticleId?.let { feedViewModel.onArticleRead(it) }
     }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Scaffold(
-                bottomBar = {
-                    RSSBottomBar(
-                        currentTab = currentTab,
-                        onTabSelected = { currentTab = it }
-                    )
-                }
-            ) { paddingValues ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues)
-                ) {
-                    when (currentTab) {
-                        NavTab.TODAY -> FeedScreen(
-                            onMenuClick = { showSettingsSheet = true },
-                            onNavClick = { article -> selectedArticle = article }
+    CompositionLocalProvider(LocalAppFont provides appFont) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Scaffold(
+                    bottomBar = {
+                        RSSBottomBar(
+                            currentTab = currentTab,
+                            onTabSelected = { currentTab = it }
                         )
-                        NavTab.SUBSCRIPTIONS -> SubscriptionsScreen(
-                            onAddSourceClick = { currentTab = NavTab.SEARCH },
-                            onMenuClick = { showSettingsSheet = true }
-                        )
-                        NavTab.SEARCH -> SearchSourcesScreen()
-                        NavTab.SAVED -> SavedArticlesScreen(
-                            onArticleClick = { selectedArticle = it },
-                            onMenuClick = { showSettingsSheet = true }
-                        )
-                        NavTab.PROFILE -> Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = androidx.compose.ui.Alignment.Center
-                        ) {
-                            Text("Профиль (в разработке)")
+                    }
+                ) { paddingValues ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(paddingValues)
+                    ) {
+                        when (currentTab) {
+                            NavTab.TODAY -> {
+                                FeedScreen(
+                                    onNavClick = { article -> selectedArticleId = article.id }
+                                )
+                            }
+                            NavTab.SUBSCRIPTIONS -> SubscriptionsScreen()
+                            NavTab.SEARCH -> SearchSourcesScreen()
+                            NavTab.SAVED -> SavedArticlesScreen(
+                                onArticleClick = { selectedArticleId = it.id }
+                            )
+                            NavTab.SETTINGS -> SettingsScreen()
                         }
                     }
                 }
-            }
 
-            if (openedArticle != null) {
-                BackHandler {
-                    selectedArticle = null
+                if (selectedArticleId != null) {
+                    BackHandler { selectedArticleId = null }
+
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        ArticleReaderScreen(
+                            articles = articles,
+                            initialArticleId = selectedArticleId,
+                            articleStatuses = articleStatuses,
+                            recommendedArticles = recommendedArticles,
+                            recommendedFor = recommendedFor,
+                            onLoadRecommendations = { article ->
+                                feedViewModel.loadRecommendations(article)
+                            },
+                            onClose = { selectedArticleId = null },
+                            onArticleChanged = { newId -> selectedArticleId = newId },
+                            onBookmarkClick = { id -> feedViewModel.toggleBookmark(id) },
+                            onReadArticle = { id -> feedViewModel.onArticleRead(id) }
+                        )
+                    }
                 }
-
-                ArticleReaderScreen(
-                    article = openedArticle,
-                    onBackClick = { selectedArticle = null },
-                    onBookmarkClick = { feedViewModel.onBookmarkClick(openedArticle.id) },
-                    onReadToggle = { feedViewModel.onReadToggle(openedArticle.id) }
-                )
-            }
-        }
-
-        if (showSettingsSheet) {
-            ModalBottomSheet(
-                onDismissRequest = { showSettingsSheet = false },
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
-                SettingsSheet(onDismiss = { showSettingsSheet = false })
             }
         }
     }

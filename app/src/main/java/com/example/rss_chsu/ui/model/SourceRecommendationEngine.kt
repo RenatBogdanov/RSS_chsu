@@ -6,28 +6,9 @@ import kotlin.math.sqrt
 data class RecommendedSource(
     val source: Source,
     val score: Double,
-    /** true: подбор по закладкам и прочитанному; false: по подпискам или просто популярное. */
     val basedOnInterests: Boolean
 )
 
-/**
- * Рекомендации источников по тому же принципу, что и рекомендации статей: ключевые слова + IDF + косинусная мера.
- *
- * 1. Профиль интересов пользователя (слова -> вес):
- *    - явные сигналы: закладки (вес 3) и прочитанное (вес 1);
- *    - неявные: все статьи из подписок (вес 0,5 от нормированного профиля), чтобы подборка работала,
- *      пока пользователь ещё ничего не читал.
- * 2. Профиль каждого источника из каталога, на который пользователь не подписан:
- *    ключевые слова описания (вес 1,5) и слова из пробной загрузки ленты (вес 1).
- * 3. Оценка = косинус между профилем пользователя и профилем источника (редкие слова весят больше, IDF)
- *    плюс небольшая надбавка за категорию: если пользователь подписан на много «Технологий» или читает
- *    их, технологические источники поднимаются выше. Это работает и тогда, когда слов ещё мало.
- *
- * @param articles все статьи из кэша (с проставленным sourceId)
- * @param subscribed подписки пользователя
- * @param catalog каталог популярных источников (кандидаты)
- * @param previewKeywords ключевые слова источников каталога из пробной загрузки (адрес ленты -> слова)
- */
 class SourceRecommendationEngine(
     private val articles: List<Article>,
     private val subscribed: List<Source>,
@@ -44,7 +25,6 @@ class SourceRecommendationEngine(
         val subscribedDomains = subscribed.map { it.domain }.toSet()
         val subscribedArticles = articles.filter { it.sourceId in subscribedDomains }
 
-        // IDF по «документам»: профили кандидатов и профили подписок
         val documents = ArrayList<Set<String>>()
         candidateTerms.forEach { documents.add(it.second.keys) }
         subscribedArticles
@@ -57,7 +37,6 @@ class SourceRecommendationEngine(
         fun idf(term: String): Double =
             ln((documents.size + 1.0) / ((docFrequency[term] ?: 0) + 1.0)) + 1.0
 
-        // Явный профиль: закладки и прочитанное
         val explicit = HashMap<String, Double>()
         for (article in articles) {
             val weight = interestWeight(article)
@@ -66,7 +45,6 @@ class SourceRecommendationEngine(
             }
         }
 
-        // Интерес к категориям: подписки (вес 1) и источники закладок и прочитанного (вес 3 и 1)
         val categoryWeights = HashMap<SourceCategory, Double>()
         subscribed.forEach { source ->
             SourceCategories.of(source)?.let { categoryWeights.merge(it, 1.0, Double::plus) }
@@ -83,7 +61,6 @@ class SourceRecommendationEngine(
             return if (maxCategoryWeight > 0.0) (categoryWeights[category] ?: 0.0) / maxCategoryWeight else 0.0
         }
 
-        // Неявный профиль: всё, что приходит из подписок
         val implicit = HashMap<String, Double>()
         for (article in subscribedArticles) {
             keywordsOf(article).forEach { implicit.merge(it, 1.0, Double::plus) }
@@ -95,7 +72,6 @@ class SourceRecommendationEngine(
         normalized(implicit.mapValues { (term, value) -> value * idf(term) })
             .forEach { (term, value) -> profile.merge(term, IMPLICIT_SHARE * value, Double::plus) }
 
-        // Нет ни закладок, ни подписок: показываем каталог как есть (популярное)
         if (profile.isEmpty() && categoryWeights.isEmpty()) {
             return candidates.take(limit).map { RecommendedSource(it, 0.0, false) }
         }
@@ -126,7 +102,6 @@ class SourceRecommendationEngine(
     private fun keywordsOf(article: Article): List<String> =
         article.keywords.ifEmpty { KeywordExtractor.extract(article.title, article.subtitle, article.content) }
 
-    /** Слова, встречающиеся в наибольшем числе статей источника. */
     private fun topTerms(sourceArticles: List<Article>, limit: Int = 40): List<String> {
         val docFrequency = HashMap<String, Int>()
         sourceArticles.forEach { article ->
