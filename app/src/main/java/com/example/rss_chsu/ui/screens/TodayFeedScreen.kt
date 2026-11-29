@@ -440,6 +440,12 @@ private fun FeedPage(
         }
     }
 
+    LaunchedEffect(isAscendingSort, selectedSourceDomains, folderNames) {
+        if (listState.layoutInfo.totalItemsCount > 0) {
+            listState.scrollToItem(0)
+        }
+    }
+
     val showScrollToTop = remember {
         derivedStateOf { listState.canScrollBackward }
     }

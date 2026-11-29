@@ -13,7 +13,7 @@ import androidx.core.view.WindowCompat
 enum class AppTheme {
     LIGHT,
     DARK,
-    GTA_VI
+    FLORIDA
 }
 
 private val BaseLightBackground = Color(0xFFF7F7F5)
@@ -114,7 +114,7 @@ fun RSS_chsuTheme(
     val colorScheme = when (appTheme) {
         AppTheme.LIGHT -> LightColorScheme
         AppTheme.DARK -> DarkColorScheme
-        AppTheme.GTA_VI -> Gta6ColorScheme
+        AppTheme.FLORIDA -> Gta6ColorScheme
     }
     val useLightSystemBars = appTheme == AppTheme.LIGHT
 

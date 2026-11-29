@@ -107,8 +107,8 @@ fun SettingsScreen() {
                             title = "Флорида",
                             primarySwatch = Color(0xFF1D1238),
                             secondarySwatch = Color(0xFFFF3E9D),
-                            isSelected = currentTheme == AppTheme.GTA_VI,
-                            onClick = { ThemeManager.setAppTheme(context, AppTheme.GTA_VI) }
+                            isSelected = currentTheme == AppTheme.FLORIDA,
+                            onClick = { ThemeManager.setAppTheme(context, AppTheme.FLORIDA) }
                         )
                     }
                 }
