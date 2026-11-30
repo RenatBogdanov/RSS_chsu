@@ -222,6 +222,7 @@ fun ArticleReaderScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .offset { IntOffset(0, animatedDragOffset.roundToInt()) }
             .graphicsLayer {
                 val progress = (animatedDragOffset / dismissThresholdPx).coerceIn(0f, 1f)

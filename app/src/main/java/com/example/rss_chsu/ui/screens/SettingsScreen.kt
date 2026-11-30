@@ -94,6 +94,7 @@ fun SettingsScreen() {
                             primarySwatch = Color(0xFFFFFFFF),
                             secondarySwatch = Color(0xFF111113),
                             isSelected = currentTheme == AppTheme.LIGHT,
+                            modifier = Modifier.weight(1f),
                             onClick = { ThemeManager.setAppTheme(context, AppTheme.LIGHT) }
                         )
                         ThemeOptionItem(
@@ -101,14 +102,8 @@ fun SettingsScreen() {
                             primarySwatch = Color(0xFF1E1E1E),
                             secondarySwatch = Color(0xFFFFFFFF),
                             isSelected = currentTheme == AppTheme.DARK,
+                            modifier = Modifier.weight(1f),
                             onClick = { ThemeManager.setAppTheme(context, AppTheme.DARK) }
-                        )
-                        ThemeOptionItem(
-                            title = "Флорида",
-                            primarySwatch = Color(0xFF1D1238),
-                            secondarySwatch = Color(0xFFFF3E9D),
-                            isSelected = currentTheme == AppTheme.FLORIDA,
-                            onClick = { ThemeManager.setAppTheme(context, AppTheme.FLORIDA) }
                         )
                     }
                 }
@@ -368,6 +363,7 @@ private fun ThemeOptionItem(
     primarySwatch: Color,
     secondarySwatch: Color,
     isSelected: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val activeBorderColor = if (isSelected) DarkPrimary else LightCardBorder
@@ -376,7 +372,7 @@ private fun ThemeOptionItem(
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null

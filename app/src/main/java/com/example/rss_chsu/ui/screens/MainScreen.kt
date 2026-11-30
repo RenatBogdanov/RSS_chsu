@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.rss_chsu.ui.components.NavTab
 import com.example.rss_chsu.ui.components.RSSBottomBar
@@ -27,6 +28,8 @@ fun MainScreen(
     val recommendedFor by feedViewModel.recommendedFor.collectAsState()
 
     val appFont by ThemeManager.appFont.collectAsState()
+    
+    val saveableStateHolder = rememberSaveableStateHolder()
 
     LaunchedEffect(articles, selectedArticleId) {
         val id = selectedArticleId ?: return@LaunchedEffect
@@ -56,18 +59,20 @@ fun MainScreen(
                             .fillMaxSize()
                             .padding(paddingValues)
                     ) {
-                        when (currentTab) {
-                            NavTab.TODAY -> {
-                                FeedScreen(
-                                    onNavClick = { article -> selectedArticleId = article.id }
+                        saveableStateHolder.SaveableStateProvider(currentTab) {
+                            when (currentTab) {
+                                NavTab.TODAY -> {
+                                    FeedScreen(
+                                        onNavClick = { article -> selectedArticleId = article.id }
+                                    )
+                                }
+                                NavTab.SUBSCRIPTIONS -> SubscriptionsScreen()
+                                NavTab.SEARCH -> SearchSourcesScreen()
+                                NavTab.SAVED -> SavedArticlesScreen(
+                                    onArticleClick = { selectedArticleId = it.id }
                                 )
+                                NavTab.SETTINGS -> SettingsScreen()
                             }
-                            NavTab.SUBSCRIPTIONS -> SubscriptionsScreen()
-                            NavTab.SEARCH -> SearchSourcesScreen()
-                            NavTab.SAVED -> SavedArticlesScreen(
-                                onArticleClick = { selectedArticleId = it.id }
-                            )
-                            NavTab.SETTINGS -> SettingsScreen()
                         }
                     }
                 }

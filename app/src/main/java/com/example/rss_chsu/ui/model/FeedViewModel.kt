@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.example.rss_chsu.data.local.ArticleCounts
 import com.example.rss_chsu.data.local.ArticlePagingRepository
 import com.example.rss_chsu.data.local.ArticleStatus
@@ -33,6 +36,9 @@ private const val RECOMMENDATION_DEBOUNCE_MILLIS = 600L
 
 @OptIn(FlowPreview::class)
 class FeedViewModel : ViewModel() {
+
+    var selectedFeedTabIndex by mutableIntStateOf(0)
+    val scrolledTabsOnLaunch = mutableSetOf<Int>()
 
     val articles: StateFlow<List<Article>> = RssRepository.articles
 

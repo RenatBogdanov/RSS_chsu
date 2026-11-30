@@ -67,7 +67,12 @@ fun TodayFeedScreen(
     onArticleClick: (Article) -> Unit,
     onBookmarkClick: (Article) -> Unit
 ) {
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
+    val pagerState = rememberPagerState(initialPage = feedViewModel.selectedFeedTabIndex, pageCount = { 3 })
+    
+    LaunchedEffect(pagerState.currentPage) {
+        feedViewModel.selectedFeedTabIndex = pagerState.currentPage
+    }
+
     val coroutineScope = rememberCoroutineScope()
 
     var isAscendingSort by remember { mutableStateOf(false) }
@@ -205,6 +210,7 @@ fun TodayFeedScreen(
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
+            beyondViewportPageCount = 2,
             userScrollEnabled = !showFilterSheet
         ) { page ->
             FeedPage(
@@ -437,6 +443,13 @@ private fun FeedPage(
                     listState.animateScrollToItem(0)
                 }
             }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!feedViewModel.scrolledTabsOnLaunch.contains(pageIndex)) {
+            feedViewModel.scrolledTabsOnLaunch.add(pageIndex)
+            listState.scrollToItem(0)
         }
     }
 
