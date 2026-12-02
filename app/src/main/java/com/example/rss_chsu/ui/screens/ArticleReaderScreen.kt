@@ -100,6 +100,24 @@ fun ArticleReaderScreen(
         return
     }
 
+    // Снимок списка на момент открытия: live-flow articles пересобирается при
+    // каждом UPDATE/INSERT/DELETE в БД, а пейджер листает список по индексу —
+    // без снимка фоновые обновления БД сдвигали страницы и ПОДМЕНЯЛИ открытую
+    // статью соседней «чужой» статьёй. Контент каждой страницы догружается
+    // отдельно через observeArticle(id), поэтому снимок не замораживает данные.
+    val snapshotArticles = remember(articles, initialArticleId) {
+        if (articles.isNotEmpty() && initialArticleId != null && articles.none { it.id == initialArticleId }) {
+            // Статья не из этого списка (например, открыта из отфильтрованной
+            // ленты, а сюда пришёл общий top-500): открываем её ОДНУ, без
+            // листания чужих статей, вместо подмены новейшей статьёй списка.
+            articles.filter { it.id == initialArticleId }.ifEmpty { articles }
+        } else articles
+    }
+    if (snapshotArticles.isEmpty()) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
+
     val navigationStack = remember { mutableStateListOf<String>() }
     var isProgrammaticNavigation by remember { mutableStateOf(false) }
 
@@ -114,23 +132,23 @@ fun ArticleReaderScreen(
     val density = LocalDensity.current.density
     val dismissThresholdPx = dismissThreshold.value * density
 
-    val initialPage = remember(articles, initialArticleId) {
-        val idx = articles.indexOfFirst { it.id == initialArticleId }
+    val initialPage = remember(snapshotArticles, initialArticleId) {
+        val idx = snapshotArticles.indexOfFirst { it.id == initialArticleId }
         if (idx >= 0) idx else 0
     }
 
     val pagerState = rememberPagerState(
         initialPage = initialPage,
-        pageCount = { articles.size }
+        pageCount = { snapshotArticles.size }
     )
 
-    val currentArticle = articles.getOrNull(pagerState.currentPage) ?: articles.first()
+    val currentArticle = snapshotArticles.getOrNull(pagerState.currentPage) ?: snapshotArticles.first()
     val isCurrentBookmarked = articleStatuses[currentArticle.id]?.isBookmarked ?: currentArticle.isBookmarked
 
     val handleBack: () -> Unit = {
         if (navigationStack.isNotEmpty()) {
             val prevId = navigationStack.removeAt(navigationStack.lastIndex)
-            val prevIndex = articles.indexOfFirst { it.id == prevId }
+            val prevIndex = snapshotArticles.indexOfFirst { it.id == prevId }
             if (prevIndex >= 0) {
                 onArticleChanged(prevId)
                 isProgrammaticNavigation = true
@@ -149,15 +167,15 @@ fun ArticleReaderScreen(
     BackHandler(enabled = true) { handleBack() }
 
     LaunchedEffect(pagerState.currentPage) {
-        val id = articles.getOrNull(pagerState.currentPage)?.id ?: return@LaunchedEffect
+        val id = snapshotArticles.getOrNull(pagerState.currentPage)?.id ?: return@LaunchedEffect
         if (!isProgrammaticNavigation) {
             navigationStack.clear()
         }
         onArticleChanged(id)
     }
 
-    LaunchedEffect(initialArticleId, articles.size) {
-        val target = articles.indexOfFirst { it.id == initialArticleId }
+    LaunchedEffect(initialArticleId, snapshotArticles.size) {
+        val target = snapshotArticles.indexOfFirst { it.id == initialArticleId }
         if (target >= 0 && target != pagerState.currentPage) {
             pagerState.animateScrollToPage(target)
         }
@@ -183,7 +201,7 @@ fun ArticleReaderScreen(
         if (recommendedFor == currentArticle.id) recommendedArticles else emptyList()
 
     val jumpToArticle: (String) -> Unit = { targetId ->
-        val targetIndex = articles.indexOfFirst { it.id == targetId }
+        val targetIndex = snapshotArticles.indexOfFirst { it.id == targetId }
         if (targetIndex >= 0 && targetIndex != pagerState.currentPage) {
             navigationStack.add(currentArticle.id)
             isProgrammaticNavigation = true
@@ -294,10 +312,10 @@ fun ArticleReaderScreen(
         HorizontalPager(
             state = pagerState,
             beyondViewportPageCount = 0,
-            key = { page -> articles[page].id },
+            key = { page -> snapshotArticles[page].id },
             modifier = Modifier.weight(1f)
         ) { page ->
-            val article = articles[page]
+            val article = snapshotArticles[page]
             val isCurrent = article.id == currentArticle.id
             ArticlePage(
                 article = article,

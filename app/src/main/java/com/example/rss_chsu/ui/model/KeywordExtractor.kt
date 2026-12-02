@@ -56,7 +56,7 @@ object KeywordExtractor {
         title: String,
         subtitle: String = "",
         content: String = "",
-        limit: Int = 12
+        limit: Int = 16
     ): List<String> {
         val scores = LinkedHashMap<String, Double>()
 

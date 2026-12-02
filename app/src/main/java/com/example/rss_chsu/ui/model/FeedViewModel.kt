@@ -34,6 +34,12 @@ private fun <T, K> Flow<T>.distinctUntilChangedBy(
 
 private const val RECOMMENDATION_DEBOUNCE_MILLIS = 600L
 
+/** Активные фильтры ленты (источники/папки) — контекст для читалки. */
+data class FeedFilters(
+    val sourceDomains: List<String> = emptyList(),
+    val folderNames: List<String> = emptyList()
+)
+
 @OptIn(FlowPreview::class)
 class FeedViewModel : ViewModel() {
 
@@ -46,6 +52,9 @@ class FeedViewModel : ViewModel() {
 
     val articleCounts: StateFlow<ArticleCounts> = ArticlePagingRepository.observeArticleCounts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ArticleCounts())
+
+    /** Текущие фильтры ленты (источники/папки); двигают readerFeedContext для читалки. */
+    private val feedFilters = MutableStateFlow(FeedFilters())
 
     private val recommendationCorpus = articles
         .distinctUntilChangedBy { list -> list.map { it.id to it.keywords } }
@@ -60,21 +69,64 @@ class FeedViewModel : ViewModel() {
             RecommendationEngine(emptyList())
         )
 
+    /**
+     * Контекст читалки при активных фильтрах ленты (источники/папки).
+     * Собирается ТОЛЬКО по актуальным фильтрам (sourceId IN ...), без
+     * статусов и прочих посторонних условий — иначе читалка листает статьи
+     «не из этого окна» и подменяет статью. Пустой, если фильтров нет.
+     */
+    val readerFeedContext: StateFlow<List<Article>> = combine(
+        recommendationCorpus,
+        feedFilters
+    ) { corpus, filters ->
+        if (filters.sourceDomains.isEmpty() && filters.folderNames.isEmpty()) {
+            emptyList()
+        } else {
+            corpus.filter { article ->
+                val domain = article.sourceId
+                val inSources = filters.sourceDomains.isNotEmpty() && domain in filters.sourceDomains
+                val inFolders = filters.folderNames.isNotEmpty() &&
+                        (RssRepository.folderDomainsOf(filters.folderNames).contains(domain))
+                inSources || inFolders
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     private val _recommendedArticles = MutableStateFlow<List<Article>>(emptyList())
     val recommendedArticles: StateFlow<List<Article>> = _recommendedArticles.asStateFlow()
 
     private val _recommendedFor = MutableStateFlow<String?>(null)
     val recommendedFor: StateFlow<String?> = _recommendedFor.asStateFlow()
 
+    /**
+     * top-100 персональных рекомендаций.
+     *
+     * Индекс TF-IDF (recommendationEngine) строится только по id+keywords и не
+     * перестраивается на клик «прочитано/в закладки» (это была исходная оптимизация ANR).
+     * Актуальные статусы накладываются ЗДЕСЬ, поверх корпуса: без этого наложения
+     * вес интереса у каждой статьи был бы всегда 0, профиль пользователя пуст,
+     * и лента вырождалась в «просто свежие статьи».
+     */
     val personalizedArticles: StateFlow<List<Article>> = combine(
         recommendationEngine,
-        recommendationCorpus.debounce(RECOMMENDATION_DEBOUNCE_MILLIS)
-    ) { engine, corpus ->
-        engine.getPersonalized(corpus.dedupForDisplay(), limit = 100)
+        recommendationCorpus.debounce(RECOMMENDATION_DEBOUNCE_MILLIS),
+        articleStatuses
+    ) { engine, corpus, statuses ->
+        engine.getPersonalized(corpus.withStatuses(statuses).dedupForDisplay(), limit = 100)
     }
         .distinctUntilChangedBy { list -> list.map(Article::id) }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun updateFeedFilters(sourceDomains: List<String>, folderNames: List<String>) {
+        val next = FeedFilters(
+            sourceDomains = sourceDomains.sorted(),
+            folderNames = folderNames.sorted()
+        )
+        if (feedFilters.value != next) feedFilters.value = next
+    }
 
     init {
         viewModelScope.launch {
@@ -104,7 +156,14 @@ class FeedViewModel : ViewModel() {
 
             val candidates = articles.value
             val recommendations = withContext(Dispatchers.Default) {
-                recommendationEngine.value.getRecommendations(
+                val engine = recommendationEngine.value
+                // Дебаунс (600 мс) мог ещё не выпустить индекс (старт приложения,
+                // массовый refresh): не показываем пустые «похожие» — строим
+                // одноразовый движок по текущему снапшоту статей.
+                val active =
+                    if (engine.corpusSize() > 0 || candidates.isEmpty()) engine
+                    else RecommendationEngine(candidates)
+                active.getRecommendations(
                     targetArticle = targetArticle,
                     candidates = candidates,
                     limit = 5
@@ -142,6 +201,18 @@ class FeedViewModel : ViewModel() {
 
     fun toggleBookmark(articleId: String) {
         RssRepository.toggleBookmark(articleId)
+    }
+
+    /**
+     * Накладывает актуальные статусы (прочитано/закладка) на статьи индекса.
+     * Вызывается перед getPersonalized: веса интереса считаются по этим флагам.
+     */
+    private fun List<Article>.withStatuses(
+        statuses: Map<String, ArticleStatus>
+    ): List<Article> = if (statuses.isEmpty()) this else map { article ->
+        val status = statuses[article.id]
+        if (status == null || (status.isRead == article.isRead && status.isBookmarked == article.isBookmarked)) article
+        else article.copy(isRead = status.isRead, isBookmarked = status.isBookmarked)
     }
 
     private fun List<Article>.dedupForDisplay(): List<Article> {

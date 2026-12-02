@@ -12,6 +12,14 @@ data class ArticleRowForDedup(
     val isBookmarked: Boolean
 )
 
+/** Полная строка статьи для миграции keywords: content нужен для извлечения ключевых слов. */
+data class ArticleKeywordRow(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val content: String
+)
+
 @Dao
 interface ArticleDao {
 
@@ -21,7 +29,7 @@ interface ArticleDao {
                readTime, imageUrl, publishedAt, keywords, sourceId
         FROM articles
         ORDER BY publishedAt DESC, fetchedAt DESC
-        LIMIT 500
+        LIMIT 2000
         """
     )
     fun observeIndex(): Flow<List<RecommendationArticleRow>>
@@ -207,6 +215,13 @@ interface ArticleDao {
 
     @Query("SELECT id, isBookmarked FROM articles")
     suspend fun getAllForDedup(): List<ArticleRowForDedup>
+
+    /** Полная строка для пересчёта keywords (нужен content, которого нет в лёгкой проекции). */
+    @Query("SELECT id, title, subtitle, content FROM articles WHERE keywords = ''")
+    suspend fun getRowsWithoutKeywords(): List<ArticleKeywordRow>
+
+    @Query("UPDATE articles SET keywords = :keywords WHERE id = :id")
+    suspend fun updateKeywords(id: String, keywords: String): Int
 
     @Query("DELETE FROM articles WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<String>): Int

@@ -96,6 +96,12 @@ fun TodayFeedScreen(
     val selectedSourceDomains = remember(selectedSources) { selectedSources.toList() }
     val folderNames = remember(selectedFolders) { selectedFolders.toList() }
 
+    // Пушим активные фильтры ленты во ViewModel: читалка должна листать
+    // контекст ленты (те же отфильтрованные статьи), а не общий top-500.
+    LaunchedEffect(selectedSourceDomains, folderNames) {
+        feedViewModel.updateFeedFilters(sourceDomains = selectedSourceDomains, folderNames = folderNames)
+    }
+
     val filteredPersonalized = remember(personalizedArticles, selectedFolders, selectedSources, sourceFolderByDomain) {
         if (selectedFolders.isEmpty() && selectedSources.isEmpty()) {
             personalizedArticles

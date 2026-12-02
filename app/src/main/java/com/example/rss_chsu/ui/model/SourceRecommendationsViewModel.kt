@@ -15,12 +15,25 @@ import kotlinx.coroutines.launch
 
 class SourceRecommendationsViewModel : ViewModel() {
 
+    /**
+     * RssRepository.articles — лёгкий индекс без isRead/isBookmarked (чтобы UPDATE статуса
+     * не пересобирал индекс), поэтому статусы накладываются здесь перед движком:
+     * без них вес интереса (закладка=3, прочитано=1) всегда равен нулю и явный профиль
+     * пользователя пуст — рекомендации источников деградируют до неявных сигналов.
+     */
     val recommendedSources: StateFlow<List<RecommendedSource>> = combine(
         RssRepository.articles,
+        RssRepository.articleStatuses,
         RssRepository.sources,
         RssRepository.sourceProfiles
-    ) { articles, sources, profiles ->
-        SourceRecommendationEngine(articles, sources, PopularSources.topFeeds, profiles).recommend(limit = 6)
+    ) { articles, statuses, sources, profiles ->
+        val withStatuses = articles.map { article ->
+            val status = statuses[article.id]
+            if (status == null) article
+            else article.copy(isRead = status.isRead, isBookmarked = status.isBookmarked)
+        }
+        SourceRecommendationEngine(withStatuses, sources, PopularSources.topFeeds, profiles)
+            .recommend(limit = 6)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

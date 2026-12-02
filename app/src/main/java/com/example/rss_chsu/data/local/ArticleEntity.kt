@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.rss_chsu.ui.model.Article
+import com.example.rss_chsu.ui.model.KeywordExtractor
 
 @Entity(
     tableName = "articles",
@@ -65,7 +66,12 @@ fun Article.toEntity(fetchedAt: Long): ArticleEntity = ArticleEntity(
     isBookmarked = isBookmarked,
     isRead = isRead,
     publishedAt = publishedAt,
-    keywords = keywords.joinToString(","),
+    // Keywords рассчитываются при сохранении, а не при каждом чтении из БД:
+    // проекция observeIndex() не содержит content, поэтому fallback в рантайме
+    // обрезал бы вектор статьи до слов заголовка/подзаголовка и снижал точность TF-IDF.
+    keywords = keywords
+        .ifEmpty { KeywordExtractor.extract(title, subtitle, content) }
+        .joinToString(","),
     sourceId = sourceId,
     fetchedAt = fetchedAt
 )

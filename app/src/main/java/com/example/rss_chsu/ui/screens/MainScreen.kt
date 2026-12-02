@@ -26,6 +26,9 @@ fun MainScreen(
     val articleStatuses by feedViewModel.articleStatuses.collectAsState()
     val recommendedArticles by feedViewModel.recommendedArticles.collectAsState()
     val recommendedFor by feedViewModel.recommendedFor.collectAsState()
+    // Контекст ленты с фильтрами: читалка должна листать ТЕ ЖЕ статьи, из
+    // которых был клик (отфильтрованная лента), а не общий top-500.
+    val readerFeedContext by feedViewModel.readerFeedContext.collectAsState()
 
     val appFont by ThemeManager.appFont.collectAsState()
     
@@ -80,12 +83,16 @@ fun MainScreen(
                 if (selectedArticleId != null) {
                     BackHandler { selectedArticleId = null }
 
+                    // Список для читалки: контекст ленты (с фильтрами, если
+                    // применены), иначе общий индекс статей.
+                    val readerList = readerFeedContext.ifEmpty { articles }
+
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background
                     ) {
                         ArticleReaderScreen(
-                            articles = articles,
+                            articles = readerList,
                             initialArticleId = selectedArticleId,
                             articleStatuses = articleStatuses,
                             recommendedArticles = recommendedArticles,

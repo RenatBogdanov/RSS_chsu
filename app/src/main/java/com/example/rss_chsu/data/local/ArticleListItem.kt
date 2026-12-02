@@ -67,7 +67,6 @@ fun ArticleListItem.toArticle(isFeatured: Boolean = false): Article = Article(
     id = id,
     title = title,
     subtitle = subtitle,
-    content = "",
     sourceName = sourceName,
     category = category,
     author = author,
@@ -79,7 +78,6 @@ fun ArticleListItem.toArticle(isFeatured: Boolean = false): Article = Article(
     isRead = isRead,
     isFeatured = isFeatured,
     publishedAt = publishedAt,
-    keywords = emptyList(),
     sourceId = sourceId
 )
 

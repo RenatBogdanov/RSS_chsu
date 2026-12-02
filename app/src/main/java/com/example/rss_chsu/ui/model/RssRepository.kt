@@ -103,6 +103,16 @@ object RssRepository {
     private val _folders = MutableStateFlow<List<Folder>>(emptyList())
     val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
 
+    /** Домены источников, входящих в указанные папки (для контекста читалки). */
+    fun folderDomainsOf(folderNames: List<String>): Set<String> {
+        if (folderNames.isEmpty()) return emptySet()
+        val wanted = folderNames.toSet()
+        return _sources.value
+            .filter { it.folderName in wanted }
+            .map { it.domain }
+            .toSet()
+    }
+
     @Volatile
     private var lastRefreshAt = 0L
 
@@ -206,6 +216,14 @@ object RssRepository {
         }
 
         scope.launch { enforceCacheLimit() }
+
+        scope.launch {
+            try {
+                backfillKeywords()
+            } catch (e: Exception) {
+                Log.e(TAG, "Keywords backfill failed", e)
+            }
+        }
 
         scope.launch {
             try {
@@ -472,6 +490,28 @@ object RssRepository {
         dao.deleteOlderThan(System.currentTimeMillis() - policy.maxAgeMillis)
         dao.deleteOverLimit(policy.maxArticles)
         refreshCacheSize()
+    }
+
+    /**
+     * Восстанавливает keywords у статей, сохранённых до исправления (keywords = ''
+     * из-за пропавшего fallback в toEntity). Миграция условно одноразовая:
+     * строки с пустым keywords заполняются; курсор observeIndex() обновится сам.
+     */
+    private suspend fun backfillKeywords() = withContext(Dispatchers.Default) {
+        val rows = database.withTransaction {
+            dao.getRowsWithoutKeywords()
+        }
+        if (rows.isEmpty()) return@withContext
+
+        Log.i(TAG, "Keywords backfill: ${rows.size} articles")
+        for (row in rows) {
+            val keywords = KeywordExtractor.extract(row.title, row.subtitle, row.content)
+            try {
+                dao.updateKeywords(row.id, keywords.joinToString(","))
+            } catch (e: Exception) {
+                Log.w(TAG, "Keywords backfill failed for ${row.id}", e)
+            }
+        }
     }
 
     fun observeArticle(id: String): Flow<Article?> =
