@@ -18,3 +18,9 @@ replay_pid*.log
 
 # OS files
 .DS_Store
+
+# Android release signing material
+*.jks
+*.keystore
+key.properties
+keystore.properties
