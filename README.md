@@ -57,3 +57,8 @@ Android-приложение для чтения RSS-лент. Проект об
 
 - Локальные настройки Android Studio, Gradle build outputs и JVM crash dumps не входят в исходники проекта.
 - В репозитории хранится исходный код приложения; локальные файлы сборки и диагностические дампы игнорируются Git.
+
+
+## Release signing
+
+Release builds are intentionally not signed with the debug keystore. Configure a private release keystore locally or through your CI secret store when producing a distributable build. Never commit keystore files or passwords to this repository.
